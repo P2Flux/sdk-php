@@ -267,12 +267,17 @@ to an address the buyer gives you. [Private payments](https://p2flux.com/docs/pa
 
 ### Contracts v2: `contract_version`
 
-Where the API has the v2 contracts switched on (Base Sepolia today), `'contract_version' => 2` on `createPayment()`
+Where the API has the v2 contracts switched on (Base Mainnet since 27 November 2026, and Base Sepolia), `'contract_version' => 2` on `createPayment()`
 or `createSubscription()` settles through them: fees come from the on-chain fee registry and are stated in the
 answer (`fees` / `fee_bps`, plus `pending_change` when a change is scheduled). `'gas_payment_mode' => 'auto'` (v2
 only) lets the buyer pay gas in ETH or, without ETH, in USDC. `prepareAllowanceRevocation(2)` removes the
 RecurringV2 allowance. Omit `contract_version` and nothing changes. Elsewhere the API answers `INVALID_REQUEST`
-with `raw['reason']` `CONTRACTS_V2_UNAVAILABLE`.
+with `raw['reason']` `CONTRACTS_V2_UNAVAILABLE`: create it again without `contract_version` (v1).
+
+v2 fees today: 1% on a one-time payment (a no-ETH payment's merchant-funded fixed fee is 0.05 USDC,
+0.10 on v1), and 1.5% plus 0.05 USDC on each subscription charge (v1: 2% plus 0.10 USDC; existing
+subscriptions stay on v1). When a v2 `charge()` is refused with `AMOUNT_BELOW_FEES`, the amount no
+longer covers the registry's fees: stop renewing that subscription.
 
 ## Pay the network fee in USDC
 

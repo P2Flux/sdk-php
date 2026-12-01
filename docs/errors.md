@@ -22,7 +22,7 @@ code.
 | `action: SUCCESS` without `txHash` (`ALREADY_CHARGED`) | Mark the period collected; `recoverCharge()` for the settlement before you attribute or refund. |
 | `action: WAIT` (`CONFIRMING`, `PAYMENT_CONFIRMING`, `REFUND_CONFIRMING`) | Poll the same hash. Never a failure, never a second transaction. |
 | `action: RETRY_LATER` | Nothing was spent. Retry the identical call later, on a bounded schedule. Honour `retry_after` on 429s. |
-| `RATE_LIMITED` on a payment whose network fee is paid in USDC | The buyer wallet reached its sponsored-transaction limit (10 per rolling hour, 20 per rolling day, across all merchants). Nothing was spent. Retry after `retry_after`, or let the buyer pay the network fee with ETH. |
+| `RATE_LIMITED` on a payment whose network fee is paid in USDC | The buyer wallet's sponsored simulations keep failing (there is no quota on successful sponsored transactions). Nothing was spent. Retry after `retry_after`, or let the buyer pay the network fee with ETH. |
 | `NOT_DUE` | Retry at `nextPeriodAt`, not before. |
 | `action: CUSTOMER_ACTION_REQUIRED` | `INSUFFICIENT_BALANCE`: bounded dunning. `INSUFFICIENT_ALLOWANCE`: the approve flow; retrying alone cannot fix it. |
 | `action: STOP_SUBSCRIPTION` | Stop billing. The customer must authorize again to resume. |
@@ -72,7 +72,7 @@ limits wear this code.
 | Where | Who is limited | What to do |
 |---|---|---|
 | Ordinary calls | Per IP and per subscription | Back off, honour `retry_after`, repeat the identical call |
-| A payment whose network fee is paid in USDC | Per **buyer wallet**: 10 per rolling hour, 20 per rolling day, across all merchants | Tell the buyer to try later, or offer the ordinary path where their wallet holds ETH |
+| A payment whose network fee is paid in USDC | Per **buyer wallet**: repeated failed simulations (no quota on successful sponsored transactions) | Tell the buyer to try later, or offer the ordinary path where their wallet holds ETH |
 
 Nothing was spent either way, and your `charge()` calls are never counted against the buyer limit.
 
@@ -185,7 +185,7 @@ The authoritative catalogue with per-code guidance is the
 
 | Code | Meaning |
 |---|---|
-| `RATE_LIMITED` | Infrastructure protection, refused before any money could move: per-IP and per-subscription on ordinary calls, and per buyer wallet (10 per rolling hour, 20 per rolling day) on transactions whose [network fee is paid in USDC](network-fee-in-usdc.md). Honour `retry_after`. |
+| `RATE_LIMITED` | Infrastructure protection, refused before any money could move: per-IP and per-subscription on ordinary calls, and per buyer wallet (repeated failed simulations) on transactions whose [network fee is paid in USDC](network-fee-in-usdc.md). Honour `retry_after`. |
 | `CONCURRENCY_LIMIT` | Too many simultaneous requests for the same subject. Nothing was spent; repeat the identical call. |
 | `PAYMENT_TOKEN_GAS_UNSUPPORTED` | This deployment does not sponsor that token or operation. Fall back to `native` — retrying cannot change a fact about a deployment. Check `capabilities()` before offering the option. |
 | `PAYMENT_TOKEN_GAS_QUOTE_EXPIRED` | The quoted network fee is stale. The buyer requotes and signs again; only they can. |

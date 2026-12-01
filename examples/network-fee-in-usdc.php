@@ -41,8 +41,8 @@ try {
 
     if (($verdict["valid"] ?? false) !== true) {
         if (($verdict["code"] ?? "") === "RATE_LIMITED") {
-            // Per buyer wallet: 10 sponsored transactions in any rolling hour, 20 in any rolling
-            // day, across every merchant and operation. Nothing was spent - the buyer retries later,
+            // The buyer wallet's sponsored simulations keep failing (there is no quota on successful
+            // sponsored transactions). Nothing was spent - the buyer retries later,
             // or pays the network fee with ETH if their wallet holds any. charge() is never counted.
             echo "buyer hit the per-wallet limit; retry after " . ($verdict["retry_after"] ?? "?") . "s" . PHP_EOL;
             exit(0);

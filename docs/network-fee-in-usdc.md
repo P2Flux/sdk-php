@@ -51,9 +51,9 @@ $verdict = $p2flux->verifyPayment($payment['intent'], $txHash);
 if (($verdict['valid'] ?? false) && isset($verdict['accounting'])) {
     $verdict['gas_payment_mode'];                       // 'payment_token' or 'native'
     $verdict['accounting']['buyer_total_units'];        // price + the quoted network fee, and nothing else
-    $verdict['accounting']['merchant_net_units'];       // price - 1% - the fixed 0.10 network fee
+    $verdict['accounting']['merchant_net_units'];       // price - 1% - the fixed network fee
     $verdict['accounting']['payment_fee_units'];        // the 1%
-    $verdict['accounting']['fixed_network_fee_units'];  // 0.10 USDC, merchant-funded, as on a renewal
+    $verdict['accounting']['fixed_network_fee_units'];  // 0.10 USDC (v1) or 0.05 USDC (v2), merchant-funded, as on a renewal
     $verdict['accounting']['network_fee_units'];        // quoted before the buyer signed; exactly what was charged
     $verdict['accounting']['payment_units'];            // the price itself
     $verdict['accounting']['payer'];                    // the wallet that paid
@@ -62,7 +62,8 @@ if (($verdict['valid'] ?? false) && isset($verdict['accounting'])) {
 
 Every figure is in USDC base units: 1 USDC = 1000000. `recoverPayment()` returns the same block.
 
-**Who funds what does not change.** The 1% and the fixed 0.10 USDC network fee come out of the
+**Who funds what does not change.** The 1% and the fixed network fee (0.10 USDC on v1, 0.05 USDC on
+v2) come out of the
 amount, exactly as a subscription collection works. The buyer is debited the price plus the quoted
 network fee and nothing else.
 
@@ -76,10 +77,12 @@ integration that builds its own wallet screen.
 
 ## Per-wallet limits
 
-A buyer wallet may ask P2Flux to send at most **10 sponsored transactions in any rolling hour and 20
-in any rolling day**, counted across every merchant and operation. Over that, the API answers
-`RATE_LIMITED` (HTTP 429) with `retry_after` and nothing is spent; the checkout tells the buyer to
-try later, or to pay the network fee with ETH where their wallet can.
+There is **no quota on successful sponsored transactions**. A buyer wallet whose sponsored
+transactions revert on chain twice in a day is refused for the rest of that day
+(`PAYMENT_TOKEN_GAS_UNAVAILABLE`), one whose simulations keep failing is asked to wait
+(`RATE_LIMITED`, HTTP 429), and a wallet may have one sponsored transaction unresolved at a time
+(`CONCURRENCY_LIMIT`). Every refusal carries `retry_after` and nothing is spent; the checkout tells
+the buyer to try later, or to pay the network fee with ETH where their wallet can.
 
 Your `charge()` calls are never sponsored transactions and are never counted against this.
 

@@ -53,11 +53,12 @@ Base network fee in ETH. Your share still settles directly, in that same transac
 - `verifyPayment()` and `recoverPayment()` add `gas_payment_mode` and an `accounting` block
   (`payment_units`, `payment_fee_units`, `network_fee_units`, `fixed_network_fee_units`,
   `merchant_net_units`, `buyer_total_units`, `payer`) — every figure in USDC base units.
-- The 1% and the fixed 0.10 USDC network fee are merchant-funded out of the amount, exactly as on a
+- The 1% and the fixed network fee (0.10 USDC on v1, 0.05 USDC on v2) are merchant-funded out of the amount, exactly as on a
   subscription collection. The buyer is debited the price plus the quoted network fee and nothing else.
-- Per buyer wallet: 10 sponsored transactions in any rolling hour, 20 in any rolling day, across all
-  merchants and operations. Over that, `RATE_LIMITED` with `retry_after`; nothing is spent. Your
-  `charge()` calls are never counted.
+- Per buyer wallet there is no quota on successful sponsored transactions: two on-chain reverts in a
+  day refuse it for that day (`PAYMENT_TOKEN_GAS_UNAVAILABLE`), repeated failed simulations answer
+  `RATE_LIMITED`, and one sponsored transaction may be unresolved at a time (`CONCURRENCY_LIMIT`).
+  Every refusal carries `retry_after`; nothing is spent. Your `charge()` calls are never counted.
 
 ## Transport
 
