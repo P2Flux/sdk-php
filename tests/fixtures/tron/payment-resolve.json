@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "body": {
+    "reference": "0xb40ae65b61800c07173237be67eb76021add0e00aa3b60870269e0a5819e4580",
+    "amount": "5.000000",
+    "expires_at": 1797376531,
+    "pay": {
+      "network": "tron",
+      "chain_id": 3448148188,
+      "token": "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf",
+      "to": "TLv21jYBqiSbtfe5N1hhUvtcdV3yojvTRr",
+      "recipient": "TLv21jYBqiSbtfe5N1hhUvtcdV3yojvTRr",
+      "amount": "5.000000",
+      "amount_units": "5000000",
+      "push": true,
+      "amount_final": false
+    },
+    "settlement": "merchant_wallet",
+    "gasfree": false,
+    "merchant_ref": "FIXTURE-1",
+    "reference_salt": "0xa2b2efea51d61923b94e7647d35aad05361ad1cfba2a665d3bb1f89ce03f250b",
+    "exchange": false
+  }
+}

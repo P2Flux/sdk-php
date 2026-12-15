@@ -343,6 +343,97 @@ $forYou = $p2flux->checkoutLink('links', $link['manage']); // private: who paid,
 An invoice link can be paid once - the contract itself refuses a second payment. Subscription links
 are collected by P2Flux every period. See [Payment links](docs/payment-links.md).
 
+## USDT on Tron
+
+The same client takes USDT on Tron. Tron has its own API (`https://api.p2flux.com/tron`, test
+`https://api-test.p2flux.com/tron`); the client picks it for you from the address or token you pass, so
+there is no second client and no new required option. With an `apiUrl` of your own, set the `tronApiUrl`
+option too (otherwise Tron calls fail with `TRON_NOT_CONFIGURED`).
+
+**Three merchant setups.**
+
+- **Base only** - nothing changes. A `0x` recipient goes to the Base API exactly as before, and Base answers
+  come back exactly as before.
+- **Tron only** - pass your `T...` address as `recipient`. No Base wallet is needed.
+- **Both** - pass your `0x` address as `recipient` and your Tron address as `tron_recipient`. The buyer picks
+  the network in the hosted checkout. It is one order, paid once: `verifyPayment()` names the network that
+  received it (`network` 'tron' with a Tron `tx_id`).
+
+```php
+$tronOnly = $p2flux->createPayment(['recipient' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', 'amount' => '25.00', 'merchant_ref' => 'INV-1042']);
+$both = $p2flux->createPayment(['recipient' => '0x1111111111111111111111111111111111111111', 'amount' => '25.00', 'tron_recipient' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7']);
+// Send the buyer to $tronOnly['checkout_url'] (or $p2flux->checkoutLink('pay', $tronOnly['intent'])).
+
+$v = $p2flux->verifyPayment($tronOnly['intent'], ''); // Tron: '' lets the API find the payment
+if ($v['valid']) {
+    fulfil($v['network'], $v['tx_id']);               // $v['status'] 'paid' or 'overpaid'
+} elseif ($v['code'] === 'PAYMENT_NOT_FOUND') {
+    wait($v['status']);                               // 'waiting', 'underpaid', 'late', 'possible', ...
+}
+```
+
+Tron answers carry `network` 'tron', and wherever a Base answer has `tx_hash` a Tron one has it too (`0x` + the
+Tron `tx_id`), so code that reads it keeps working. An answer without `network` is a Base one. `ChargeResult`
+gains `$network`, `$txId` and, on Tron renewals, `$net`, `$fee`, `$fixedFee`, `$gasReimbursement`,
+`$periodStart` and `$periodEnd`.
+
+Base-only options (`gas_payment_mode`, `contract_version`, `private_payment`, `exchange`, `confirmation`, a
+subscription's `allowance` and `return_url`, a charge's `merchant_ref`) are refused on Tron before any request:
+`INVALID_REQUEST` with `raw['reason']` `BASE_ONLY_OPTION` and the options named in `raw['options']`. A Base-only
+method given a Tron token or address (`finalizeSubscription()`, `subscribePaymentLink()`, `recoverCharge()`,
+`createAllowanceRestoreSession()`, `resolveAllowanceRestore()`, `submitAllowanceRestore()`,
+`createCancellationSession()`, `sponsorPayment()`, the x402 paywall calls) is refused the same way with
+`raw['reason']` `TRON_NOT_SUPPORTED_HERE`; nothing Tron is ever sent to the Base API. A checkout of your own uses
+`tronPost()` for Tron's finalize and link subscribe, which take the buyer's signed `start`.
+
+**One merchant token per client.** `merchantToken` is for one wallet. A dual merchant who needs merchant-only
+calls on both networks (refunds, `subscriptionRegistered()`, the exchange switch) makes one token per wallet and
+one client per token. A Tron wallet signs `P2FluxClient::tronMerchantTokenMessage()` with TronLink signMessageV2.
+
+```php
+$base = new P2FluxClient(['apiUrl' => 'https://api.p2flux.com', 'merchantToken' => getenv('P2FLUX_BASE_TOKEN')]);
+$tron = new P2FluxClient(['apiUrl' => 'https://api.p2flux.com', 'merchantToken' => getenv('P2FLUX_TRON_TOKEN')]);
+$refund = $tron->prepareRefund(['intent' => $tronOnly['intent'], 'tx_hash' => str_repeat('ab', 32)], '25000000');
+```
+
+**Subscriptions are per network.** A `T...` recipient creates a Tron subscription; its capability (`p2ts1...`)
+is charged, read, cancelled and refunded on Tron. There is no cross-network subscription: a buyer who wants to
+move networks subscribes again.
+
+```php
+$setup = $p2flux->createSubscription(['recipient' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', 'amount' => '10.00', 'period' => 2592000, 'notify_url' => 'https://shop.example/p2flux']);
+// $setup['setup_token'] and $setup['salt'] as on Base; the buyer pays period 0 when they sign.
+$reg = $tron->subscriptionRegistered(['subscription_id' => '0x...', 'network' => 'tron']); // merchant token needed
+$charged = $p2flux->charge($reg['subscription']);   // $charged->net, ->fee, ->gasReimbursement, ->periodStart
+$now = $p2flux->status($reg['subscription']);       // allowance_ok, balance_ok, period_index, next_period_at
+$cancel = $p2flux->prepareSubscriptionCancellation($reg['subscription']); // the buyer's revoke call (to, data)
+```
+
+The capability reaches you in the `subscription.created` webhook (`handleSubscriptionCreated()` checks it
+against the setup's salt, as on Base) or from `subscriptionRegistered()`. Tron renewals can answer
+`NETWORK_FEE_HIGH` (the energy costs more than this renewal may right now: retry later in the same period) -
+see [Errors](docs/errors.md). `resolveSubscription()`, `openPaymentLink()` and `resolveRefund()` also follow the
+token's network. The exchange path (`startExchangePayment()`, `exchangePaymentStatus()`,
+`acceptExchangePayment()`, and `setExchangeSeller()` / `exchangeSellerStatus()` with a `T...` wallet) uses
+Tron's push orders; turning it on for a Tron wallet needs this client's merchant token for that wallet.
+
+**Payment links** work the same: a `T...` recipient makes a Tron link, `tron_recipient` a Base link that also
+takes USDT. `paymentLinkStatus()`, `collectPaymentLink()` and `stopPaymentLink()` follow the link's own network.
+
+**Refunds.** A Tron payment is refunded on Tron. The merchant's wallet sends the USDT itself: `prepareRefund()`
+returns the exact `transfer` to sign (it needs a merchant token for the receiving wallet), then `verifyRefund()`
+checks it. `REFUND_CONFIRMING` means wait and ask again about the same transaction. A payment through a Tron link
+is refunded with `['manage' => ..., 'tx_hash' => ...]` instead of the intent; `tx_hash` takes the Tron id with or
+without `0x`. A dual (Base) order that the buyer paid on Tron cannot be refunded through the API yet: that is
+coming, pending a backend change. Until then, send it from your Tron wallet yourself.
+
+**Webhooks** from both APIs are signed with the same key, so `verifyWebhook()` and `handleNotification()` work
+unchanged. Tron events carry `network` 'tron' and `tx_id`; `P2FluxClient::normalizeWebhookEvent($event)` gives
+one shape for both (`type`, `network`, `tx_id`, `event_id`, `event_created_at` and the event's data). With
+`link_id`, `handleNotification()` matches a Tron link payment by the link id inside its intent (Tron link payments
+have a random reference), trusted once the Tron API has verified that intent. `capabilities('tron')` describes
+the Tron API. For anything not wrapped, `tronPost($path, $body)` calls the Tron API with the same error handling.
+
 ## Charge AI agents (x402 paywall)
 
 AI agents pay for a page or an API route in USDC, per request, with the open x402 standard. You say

@@ -1,0 +1,95 @@
+{
+  "status": 200,
+  "body": {
+    "network": "tron",
+    "recipient": "TLv21jYBqiSbtfe5N1hhUvtcdV3yojvTRr",
+    "amount": "10.000000",
+    "amount_units": "10000000",
+    "period": 2592000,
+    "end": 0,
+    "max_gas_reimbursement": "5.000000",
+    "max_gas_reimbursement_units": "5000000",
+    "max_total_per_period": "15.000000",
+    "fees": {
+      "fee_bps": 150,
+      "network_fee": "0.050000",
+      "network_fee_units": "50000"
+    },
+    "spender": "TUWgPz7ccfBYyP6pEKx8AUFuXNbSm5sYkK",
+    "approve_energy": "buyer_trx",
+    "payer_pays_first": true,
+    "pay_first_energy": 258940,
+    "token": "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf",
+    "start": 1797372917,
+    "typed_data": {
+      "domain": {
+        "name": "P2FluxTronRecurring",
+        "version": "1",
+        "chainId": 3448148188,
+        "verifyingContract": "0xcb660700cbff255e7eb4f43b537dc88661e63ada"
+      },
+      "types": {
+        "RecurringAuthorization": [
+          {
+            "name": "payer",
+            "type": "address"
+          },
+          {
+            "name": "recipient",
+            "type": "address"
+          },
+          {
+            "name": "token",
+            "type": "address"
+          },
+          {
+            "name": "amount",
+            "type": "uint256"
+          },
+          {
+            "name": "period",
+            "type": "uint48"
+          },
+          {
+            "name": "start",
+            "type": "uint48"
+          },
+          {
+            "name": "end",
+            "type": "uint48"
+          },
+          {
+            "name": "salt",
+            "type": "bytes32"
+          },
+          {
+            "name": "maxGasReimbursement",
+            "type": "uint256"
+          }
+        ]
+      },
+      "primaryType": "RecurringAuthorization",
+      "message": {
+        "payer": "0x2e9c6b7020f59bf1c7d30dbc3ea7a261a8ef7d36",
+        "recipient": "0x780ef68ed1210d721f58b449e4418c2c3b982aee",
+        "token": "0xeca9bc828a3005b9a3b909f2cc5c2a54794de05f",
+        "amount": "10000000",
+        "period": 2592000,
+        "start": 1797372917,
+        "end": 0,
+        "salt": "0x6ea1c297ad1e34c2fa6083e6931cc3a0b7a9d720cb9f14146a1613187d624255",
+        "maxGasReimbursement": "5000000"
+      }
+    },
+    "approve_needed": true,
+    "energy_rental": {
+      "provider": "itrx",
+      "pay_to": "TSV8Nge4g9hRJ4FugSokXNmhXHPYoiqeT6",
+      "sun": "2864330",
+      "energy": 286433,
+      "price_sun": 10,
+      "burn_sun": "28394000",
+      "have_energy": 0
+    }
+  }
+}

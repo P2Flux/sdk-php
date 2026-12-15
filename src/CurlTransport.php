@@ -21,15 +21,17 @@ final class CurlTransport
     /**
      * @param array<string, mixed> $payload
      * @param array<string, string> $headers extra request headers (merchant token, partner key)
+     * @param string $method 'POST', or 'GET' (no body) for the one read the Tron API answers GET only
      * @return array{0: int, 1: array<string, mixed>}
      */
-    public function __invoke(string $url, array $payload, int $timeout, array $headers = []): array
+    public function __invoke(string $url, array $payload, int $timeout, array $headers = [], string $method = 'POST'): array
     {
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
+        curl_setopt_array($ch, ($method === 'GET' ? [CURLOPT_HTTPGET => true] : [
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => json_encode($payload === [] ? new \stdClass() : $payload, JSON_THROW_ON_ERROR),
+        ]) + [
+            CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => array_merge(
                 ['Content-Type: application/json'],
                 array_map(static fn (string $k, string $v): string => $k . ': ' . str_replace(["\r", "\n"], '', $v), array_keys($headers), $headers)

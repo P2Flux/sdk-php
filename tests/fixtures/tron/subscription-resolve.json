@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "body": {
+    "network": "tron",
+    "recipient": "TLv21jYBqiSbtfe5N1hhUvtcdV3yojvTRr",
+    "amount": "10.000000",
+    "amount_units": "10000000",
+    "period": 2592000,
+    "end": 0,
+    "max_gas_reimbursement": "5.000000",
+    "max_gas_reimbursement_units": "5000000",
+    "max_total_per_period": "15.000000",
+    "fees": {
+      "fee_bps": 150,
+      "network_fee": "0.050000",
+      "network_fee_units": "50000"
+    },
+    "spender": "TUWgPz7ccfBYyP6pEKx8AUFuXNbSm5sYkK",
+    "approve_energy": "buyer_trx",
+    "payer_pays_first": true,
+    "pay_first_energy": 331000,
+    "token": "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"
+  }
+}

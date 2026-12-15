@@ -1,0 +1,11 @@
+{
+  "status": 403,
+  "body": {
+    "error": "EXCHANGE_NOT_ENABLED",
+    "action": "INVALID_REQUEST",
+    "reason": "EXCHANGE_OFF",
+    "paths": [
+      "wallet"
+    ]
+  }
+}

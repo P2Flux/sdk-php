@@ -1,5 +1,62 @@
 # Changelog
 
+## Unreleased (0.17.0 planned)
+
+### Added
+
+- **USDT on Tron, through the same client.** Calls go to the Tron API (`<apiUrl>/tron` on P2Flux's hosts, or the
+  new `tronApiUrl` option) when the recipient is a `T...` address or the token is Tron's (`p2t...` intents,
+  setups, subscriptions and refunds; `p2l1` / `p2lm1` links by their chain id). Everything else goes to the Base
+  API exactly as before. Without a known Tron API a Tron call throws `TRON_NOT_CONFIGURED` (action
+  `INVALID_REQUEST`); `charge()` and `collectPaymentLink()` return it as a result.
+- Routed: `createPayment`, `resolvePayment` (Tron `pay` merged in), `verifyPayment` (Tron: `''` as the hash lets
+  the API find the payment; `tx_id` sent without 0x), `recoverPayment` (Tron: verify without an id; not found adds
+  `order_status`), `createSubscription` (Tron `setup` also as `setup_token`, `salt` and `chain_id` read from it,
+  `contract` from Tron capabilities, asked once per client), `resolveSubscription`, `handleSubscriptionCreated`,
+  `charge`, `status` (Base keys `active`, `charged_this_period`, `period_index`, `period_start`, `period_end`,
+  `next_period_at` computed from the Tron numbers), `prepareSubscriptionCancellation` (Tron `revoke` call as `to`,
+  `data`, `description`), `createPaymentLink`, `openPaymentLink`, `paymentLinkStatus`, `collectPaymentLink`,
+  `stopPaymentLink`, `prepareRefund` / `verifyRefund` (a Tron intent, or a Tron link payment's `manage` token, with
+  `tx_hash`; Tron `CONFIRMING` reads as `REFUND_CONFIRMING` / `WAIT`), `resolveRefund`, `webhookDeliveries`,
+  `redeliverWebhook`, `createMerchantToken` (a `T...` wallet), `capabilities('tron')` (GET; its token mapped into
+  `tokens`), `handleNotification` (Tron `payment.paid` with `tx_id`; with `link_id`, a Tron link payment is matched
+  by the link id inside its intent, trusted only after the Tron verify), and the exchange path
+  (`startExchangePayment`, `exchangePaymentStatus`, `acceptExchangePayment`, `setExchangeSeller`,
+  `exchangeSellerStatus`) on Tron's push orders.
+- Dual merchants: `tron_recipient` on `createPayment` and `createPaymentLink` (passed to the Base API as given).
+- Base-only options on a Tron call (`gas_payment_mode`, `contract_version`, `private_payment`, `exchange`,
+  `exchange_tolerance_bps`, `confirmation`, `tron_recipient` with a `T...` recipient, `allowance`, subscription
+  `return_url`, `sponsored`, a settlement receipt, a charge's `merchant_ref`, a Tron capability or `period_index`
+  in a refund original, a signed exchange opt-in) are refused locally: `INVALID_REQUEST`, `raw['reason']`
+  `BASE_ONLY_OPTION`, `raw['options']`. Base-only methods given a Tron token or address (`finalizeSubscription`,
+  `subscribePaymentLink`, `recoverCharge`, `createAllowanceRestoreSession`, `resolveAllowanceRestore`,
+  `submitAllowanceRestore`, `createCancellationSession`, `sponsorPayment`, `paywallChallenge`, `paywallRedeem`,
+  `paywallVerify`) are refused locally: `raw['reason']` `TRON_NOT_SUPPORTED_HERE`, `raw['method']`. A test checks
+  every public client method: a Tron value never reaches the Base API.
+- New: `subscriptionRegistered(['subscription_id' => ..., 'network' => 'tron'])`, the low-level
+  `tronPost($path, $body)`, `P2FluxClient::normalizeWebhookEvent($event)` (`type`, `network`, `tx_id`, `event_id`,
+  `event_created_at` and the data), `P2FluxClient::tronMerchantTokenMessage(...)`.
+- Tron answers carry `network` 'tron' and, where a Base answer has `tx_hash`, `tx_hash` = `0x` + the Tron `tx_id`.
+  `ChargeResult` gains `$network`, `$txId`, `$net`, `$fee`, `$fixedFee`, `$gasReimbursement`, `$periodStart`,
+  `$periodEnd`. Link payments listed the Tron way also get `tx_hash`, `amount_units` and `timestamp`.
+- Codes: `NETWORK_FEE_HIGH`, `TOKEN_FEE_ENABLED` (`RETRY_LATER`), `NETWORK_FEE_ABOVE_SIGNED_MAX`,
+  `PAYER_PERMISSIONS_CHANGED`, `PAYER_PERMISSIONS_UNSUPPORTED` (`CUSTOMER_ACTION_REQUIRED`),
+  `REFUND_PAYER_UNSUPPORTED`, `REFUND_RECORDED_ELSEWHERE`, `TRON_NOT_CONFIGURED` (`INVALID_REQUEST`). No new action.
+- `CurlTransport` takes an optional fifth argument `$method` ('POST' by default, 'GET' for Tron capabilities).
+- `verifyPayment` on Base adds the `0x` to a 64-hex transaction hash given without it.
+
+### Upgrade notes (Base merchants)
+
+- Base answers are returned exactly as before: no key is added to a Base array. Only `ChargeResult` gains
+  properties (`$network` is 'base' on Base, `$txId` the hash).
+- A `T...` recipient now creates a Tron payment, subscription or link (before: the Base API refused it). With an
+  `apiUrl` of your own and no `tronApiUrl`, it throws `TRON_NOT_CONFIGURED`.
+- A custom `transport` gets a fifth argument ('GET', after the headers) only for `capabilities('tron')`. A
+  transport that ignores it POSTs, which the Tron API refuses; nothing else changes for it.
+- `match` / `switch` on statuses or actions: the new codes above can arrive (from Tron calls only).
+- A hex salt in `handleSubscriptionCreated` is accepted only for a Tron event; with a Base event it throws the
+  same `InvalidArgumentException` as before.
+
 ## 0.16.0 - 2026-11-27
 
 - PHP 8.5+: no more `curl_close()` deprecation notice (it has done nothing since PHP 8.0 and is skipped there).

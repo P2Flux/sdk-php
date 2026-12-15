@@ -1,0 +1,32 @@
+{
+  "status": 200,
+  "body": {
+    "network": "tron",
+    "kind": "once",
+    "id": "0x52de7d3402c4418f28c9c7f30f291659",
+    "chain_id": 3448148188,
+    "recipient": "TLv21jYBqiSbtfe5N1hhUvtcdV3yojvTRr",
+    "amount": "5.000000",
+    "amount_units": "5000000",
+    "created_at": 1797372934,
+    "expires_at": 1797977734,
+    "payout": "instant",
+    "settlement": "merchant_wallet",
+    "gasfree": false,
+    "intent": "p2t2.tt1.eyJ2IjoxLCJwdXNoIjoxLCJjaGFpbiI6MzQ0ODE0ODE4OCwidG9rZW4iOiIweGVjYTliYzgyOGEzMDA1YjlhM2I5MDlmMmNjNWMyYTU0Nzk0ZGUwNWYiLCJyZWNpcGllbnQiOiIweDc4MGVmNjhlZDEyMTBkNzIxZjU4YjQ0OWU0NDE4YzJjM2I5ODJhZWUiLCJhbW91bnQiOiI1MDAwMDAwIiwicmVmZXJlbmNlIjoiMHhlMjJkNGQyY2QyZTg5YTZjYTY5MDNlMWNiMjNmODhmMjVkMjhhZGU4NDRiMzJjNzZmNWI4MTM0ZGM4MjgwMGM0IiwiY3JlYXRlZF9hdCI6MTc5NzM3MjkzNCwiZXhwaXJlc19hdCI6MTc5NzM3NjUzNCwibGluayI6IjB4NTJkZTdkMzQwMmM0NDE4ZjI4YzljN2YzMGYyOTE2NTkifQ.9de3090d2b1b87efb91164eb4c225e5f04731daf82363b8f3678f9c8c98d57e8",
+    "reference": "0xe22d4d2cd2e89a6ca6903e1cb23f88f25d28ade844b32c76f5b8134dc82800c4",
+    "intent_expires_at": 1797376534,
+    "pay": {
+      "network": "tron",
+      "chain_id": 3448148188,
+      "token": "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf",
+      "to": "TLv21jYBqiSbtfe5N1hhUvtcdV3yojvTRr",
+      "recipient": "TLv21jYBqiSbtfe5N1hhUvtcdV3yojvTRr",
+      "amount": "5.000000",
+      "amount_units": "5000000",
+      "push": true,
+      "amount_final": false
+    },
+    "exchange": false
+  }
+}

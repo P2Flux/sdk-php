@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "body": {
+    "network": "tron",
+    "setup": "p2tsetup1.tt1.eyJ2IjoxLCJjaGFpbiI6MzQ0ODE0ODE4OCwidmF1bHRzIjoiMHhjYjY2MDcwMGNiZmYyNTVlN2ViNGY0M2I1MzdkYzg4NjYxZTYzYWRhIiwicmVjaXBpZW50IjoiMHg3ODBlZjY4ZWQxMjEwZDcyMWY1OGI0NDllNDQxOGMyYzNiOTgyYWVlIiwiYW1vdW50IjoiMTAwMDAwMDAiLCJwZXJpb2QiOjI1OTIwMDAsInN0YXJ0IjowLCJlbmQiOjAsInNhbHQiOiIweDZlYTFjMjk3YWQxZTM0YzJmYTYwODNlNjkzMWNjM2EwYjdhOWQ3MjBjYjlmMTQxNDZhMTYxMzE4N2Q2MjQyNTUiLCJtYXhfZ2FzIjoiNTAwMDAwMCIsImV4cGlyZXNfYXQiOjE3OTc0NTkzMzF9.bf14a01363798d6a6cf8841df9c9418b3b45c0aef777df223b174b6606e779a3",
+    "amount": "10.000000",
+    "period": 2592000,
+    "max_gas_reimbursement": "5.000000",
+    "gasfree": false,
+    "expires_at": 1797459331
+  }
+}

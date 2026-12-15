@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "network": "tron",
+    "wallet": "TLv21jYBqiSbtfe5N1hhUvtcdV3yojvTRr",
+    "exchange_enabled": false,
+    "exchange_paused": false,
+    "exchange": false
+  }
+}

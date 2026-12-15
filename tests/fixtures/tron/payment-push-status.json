@@ -1,0 +1,11 @@
+{
+  "status": 200,
+  "body": {
+    "network": "tron",
+    "reference": "0xb40ae65b61800c07173237be67eb76021add0e00aa3b60870269e0a5819e4580",
+    "status": "none",
+    "fee": {
+      "state": "due"
+    }
+  }
+}

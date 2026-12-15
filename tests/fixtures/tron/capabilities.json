@@ -1,0 +1,70 @@
+{
+  "status": 200,
+  "body": {
+    "network": "tron",
+    "vault_path": true,
+    "webhook_signing_keys": [
+      {
+        "kid": "66b5468aae90baba",
+        "alg": "Ed25519",
+        "public_key": "ji0CMCe_wi2U6EbmM1fX7zh-Yo2lVRjPEwTeJYIb5P8"
+      }
+    ],
+    "chain_id": 3448148188,
+    "token": {
+      "symbol": "USDT",
+      "decimals": 6
+    },
+    "operations": {
+      "coin_change": {
+        "enabled": true,
+        "fee_bps": 150,
+        "directions": [
+          "usdt-usdc"
+        ]
+      },
+      "one_time_payment": {
+        "settlement": "merchant_wallet",
+        "flow": "push",
+        "fee_bps": 100,
+        "fixed_fee_units": "0",
+        "min_amount_units": "1000000",
+        "fee_first": {
+          "currency": "TRX",
+          "fee_wallet": "TNV6CUDasPQTuD2s7KbxVMRwNqzZEyeVD8",
+          "quote_ttl_seconds": 600
+        },
+        "paths": [
+          "wallet",
+          "exchange",
+          "gasfree"
+        ],
+        "gasfree": true,
+        "gasfree_requires_merchant_option": true,
+        "exchange_requires_seller_opt_in": true,
+        "gasfree_fee_paid_by": "merchant",
+        "window_seconds": 1800,
+        "late_watch_seconds": 86400
+      },
+      "refund": {
+        "settlement": "merchant_wallet",
+        "link_payments": true
+      },
+      "subscription": {
+        "settlement": "merchant_wallet",
+        "contract": "TUWgPz7ccfBYyP6pEKx8AUFuXNbSm5sYkK",
+        "fee_bps": 150,
+        "partner_fee_bps": 125,
+        "fixed_fee_units": "50000",
+        "network_fee": "real_cost",
+        "max_gas_reimbursement_units": "5000000",
+        "approval_energy": "lent",
+        "webhooks": [
+          "subscription.charged",
+          "subscription.updated",
+          "subscription.held"
+        ]
+      }
+    }
+  }
+}

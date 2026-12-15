@@ -42,6 +42,8 @@
       "@test:statement",
       "@test:checkout-link",
       "@test:paywall",
+      "@test:tron",
+      "@test:compat",
       "@test:examples",
       "@test:complete-flow",
       "@test:docs"
@@ -53,7 +55,9 @@
     "test:examples": "php tests/examples.php",
     "test:complete-flow": "php tests/complete-flow.php",
     "test:docs": "php tests/docs.php",
-    "test:paywall": "php tests/paywall.php"
+    "test:paywall": "php tests/paywall.php",
+    "test:tron": "php tests/tron.php",
+    "test:compat": "php tests/compat.php"
   },
   "config": {
     "sort-packages": true
