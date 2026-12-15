@@ -477,7 +477,11 @@ final class P2FluxClient
      * `raw['reason']` CONTRACTS_V2_UNAVAILABLE. The answer then carries `contract_version`, `fee_bps` and,
      * when the registry has a change scheduled, `pending_change` / `pending_changes`. Omit it for v1.
      *
-     * @param array{recipient: string, amount: string, period: int, end?: int, allowance?: string|array{periods: int}, merchant_ref?: string, notify_url?: string, return_url?: string, contract_version?: 1|2} $terms
+     * Optional `auto_collect` (true): P2Flux collects every renewal itself (needs `notify_url`). Where the API does not
+     * offer it: INVALID_REQUEST with `raw['reason']` AUTO_COLLECT_UNAVAILABLE - do NOT retry without it, or nobody
+     * collects the renewals. The answer then carries `auto_collect: true`.
+     *
+     * @param array{recipient: string, amount: string, period: int, end?: int, allowance?: string|array{periods: int}, merchant_ref?: string, notify_url?: string, return_url?: string, contract_version?: 1|2, auto_collect?: bool} $terms
      * @return array{setup_token: string, salt: string, amount: string, expires_at: int, checkout_valid_until?: int, notify_url?: string, return_url?: string, merchant_ref?: string, merchant_ref_verified?: bool, contract_version?: 2, fee_bps?: int, pending_change?: array{fee_bps: int, fixed_network_fee_units: string, partner_rate: bool, effective_at: int}, pending_changes?: list<array{fee_bps: int, fixed_network_fee_units: string, partner_rate: bool, effective_at: int}>, ...}
      */
     public function createSubscription(array $terms): array
@@ -1064,6 +1068,51 @@ final class P2FluxClient
      * echoed as $result->merchantRef and by recoverCharge(). Needs an API with merchant_ref. Send the same merchant_ref when retrying a charge: it is echoed from the request (stateless), so a
      * retry with another ref echoes that one.
      */
+    /**
+     * Stop P2Flux collecting an `auto_collect` subscription: 'now', or after the current period ('period_end').
+     * `$ref`: the subscription token you stored, or ['subscription_id' => '0x...'] with a merchant token. The buyer's
+     * authorization stays on chain until revoked; a charge already sent (`in_flight`) completes or fails on chain.
+     *
+     * @param string|array{subscription_id: string} $ref
+     * @return array{subscription_id: string, collection: string, state: string, next_attempt_at: ?int, last_period: int, payments: int, last_code?: string, in_flight: ?string, authorization_revoked: bool, effective_at?: int, stops_after_period?: int, ...}
+     */
+    public function stopSubscription(string|array $ref, string $at = 'now'): array
+    {
+        return $this->collectionCall('/v1/subscriptions/stop', $ref, ['at' => $at]);
+    }
+
+    /**
+     * Resume a stopped `auto_collect` subscription from the current period (a period missed while stopped is never charged).
+     *
+     * @param string|array{subscription_id: string} $ref
+     * @return array<string, mixed>
+     */
+    public function resumeSubscription(string|array $ref): array
+    {
+        return $this->collectionCall('/v1/subscriptions/resume', $ref);
+    }
+
+    /**
+     * P2Flux's collection state of an `auto_collect` subscription.
+     *
+     * @param string|array{subscription_id: string} $ref
+     * @return array<string, mixed>
+     */
+    public function subscriptionCollection(string|array $ref): array
+    {
+        return $this->collectionCall('/v1/subscriptions/collection', $ref);
+    }
+
+    /** @param string|array{subscription_id: string} $ref @param array<string, mixed> $extra @return array<string, mixed> */
+    private function collectionCall(string $path, string|array $ref, array $extra = []): array
+    {
+        $body = is_string($ref) ? ['subscription' => $ref] : ['subscription_id' => (string) $ref['subscription_id']];
+        [$httpStatus, $answer] = $this->post($path, $body + $extra);
+        $this->throwIfError($httpStatus, $answer);
+
+        return $answer;
+    }
+
     public function charge(string $subscriptionRef, ?string $merchantRef = null): ChargeResult
     {
         try {

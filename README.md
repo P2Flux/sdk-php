@@ -320,6 +320,22 @@ match ($result->action) {
 error. Only transport-level surprises are exceptional, and an unreachable API says nothing about
 whether the charge landed. See [Subscriptions](docs/subscriptions.md).
 
+### Automatic renewals (`auto_collect`, where the API offers it)
+
+With `'auto_collect' => true` (and a `notify_url`) P2Flux collects every renewal itself: no renewal job. Where the
+API does not offer it, `createSubscription` throws with `raw['reason']` AUTO_COLLECT_UNAVAILABLE - do not retry
+without the flag, or nobody would collect the renewals.
+
+```php
+$setup = $p2flux->createSubscription(['recipient' => $wallet, 'amount' => '20', 'period' => 2592000, 'notify_url' => $hook, 'auto_collect' => true]);
+$p2flux->stopSubscription($capability, 'period_end');   // or 'now'
+$p2flux->resumeSubscription($capability);
+$state = $p2flux->subscriptionCollection($capability);  // state, next_attempt_at, in_flight, ...
+```
+
+Stopping stops P2Flux; the buyer's authorization stays on chain until revoked, and a charge already sent
+(`in_flight`) completes or fails on chain.
+
 ## Payment links
 
 No server needed: create a link once and send it by e-mail, chat or QR code.

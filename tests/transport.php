@@ -592,5 +592,28 @@ check('verify keeps the reason', $client->verifyPayment('p2f1.x', '0xabc')['reas
 check('the client file calls no curl function', !str_contains(file_get_contents(__DIR__ . '/../src/P2FluxClient.php'), 'curl_'));
 check('and the tests above ran with CurlTransport never loaded', !class_exists('P2Flux\\CurlTransport', false));
 
+// --- P2F-SUB-001: auto_collect, and stop / resume / collection -----------------------------
+
+$stub = new StubTransport([
+    '/v1/subscriptions/stop' => [200, ['subscription_id' => '0x' . str_repeat('ab', 32), 'collection' => 'p2flux', 'state' => 'stopped', 'in_flight' => null, 'authorization_revoked' => false]],
+    '/v1/subscriptions/resume' => [200, ['state' => 'active']],
+    '/v1/subscriptions/collection' => [200, ['state' => 'active']],
+    '/v1/subscriptions' => [400, ['error' => 'INVALID_REQUEST', 'reason' => 'AUTO_COLLECT_UNAVAILABLE', 'action' => 'INVALID_REQUEST']],
+]);
+$client = new P2FluxClient(['apiUrl' => 'https://api.example', 'transport' => $stub]);
+try {
+    $client->createSubscription(['recipient' => '0x' . str_repeat('a', 40), 'amount' => '10', 'period' => 86400, 'notify_url' => 'https://shop/hook', 'auto_collect' => true]);
+    check('a refused auto_collect throws', false);
+} catch (P2FluxException $e) {
+    check('a refused auto_collect throws with its reason', ($e->raw['reason'] ?? null) === 'AUTO_COLLECT_UNAVAILABLE');
+}
+check('auto_collect is sent as given, once (never retried without it)', count($stub->calls) === 1 && $stub->calls[0]['payload']['auto_collect'] === true);
+$stopped = $client->stopSubscription('p2s2.k1.x.mac', 'period_end');
+check('stop posts the token and at', $stub->calls[1]['payload'] === ['subscription' => 'p2s2.k1.x.mac', 'at' => 'period_end']);
+check('stop says the authorization is not revoked', $stopped['authorization_revoked'] === false && $stopped['state'] === 'stopped');
+$client->resumeSubscription(['subscription_id' => '0x' . str_repeat('ab', 32)]);
+check('resume by id', $stub->calls[2]['payload'] === ['subscription_id' => '0x' . str_repeat('ab', 32)] && str_ends_with($stub->calls[2]['url'], '/v1/subscriptions/resume'));
+check('collection', $client->subscriptionCollection('p2s2.k1.x.mac')['state'] === 'active');
+
 echo $failures === 0 ? "\nphp sdk transport OK\n" : "\n{$failures} failure(s)\n";
 exit($failures === 0 ? 0 : 1);

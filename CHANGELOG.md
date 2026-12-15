@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Automatic renewals (P2F-SUB-001).** `auto_collect` documented on `createSubscription` (passed through as any
+  field); new `stopSubscription($ref, $at)`, `resumeSubscription($ref)`, `subscriptionCollection($ref)` (token, or
+  `['subscription_id' => ...]` with a merchant token). Additive; needs an API with automatic collection. Not to be
+  published before the API's production activation is approved.
+
 ## 0.16.0 - 2026-11-27
 
 - PHP 8.5+: no more `curl_close()` deprecation notice (it has done nothing since PHP 8.0 and is skipped there).
