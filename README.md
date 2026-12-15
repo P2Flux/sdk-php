@@ -378,7 +378,7 @@ gains `$network`, `$txId` and, on Tron renewals, `$net`, `$fee`, `$fixedFee`, `$
 `$periodStart` and `$periodEnd`.
 
 Base-only options (`gas_payment_mode`, `contract_version`, `private_payment`, `exchange`, `confirmation`, a
-subscription's `allowance` and `return_url`, a charge's `merchant_ref`) are refused on Tron before any request:
+subscription's `allowance` and `return_url`) are refused on Tron before any request:
 `INVALID_REQUEST` with `raw['reason']` `BASE_ONLY_OPTION` and the options named in `raw['options']`. A Base-only
 method given a Tron token or address (`finalizeSubscription()`, `subscribePaymentLink()`, `recoverCharge()`,
 `createAllowanceRestoreSession()`, `resolveAllowanceRestore()`, `submitAllowanceRestore()`,
@@ -404,7 +404,7 @@ move networks subscribes again.
 $setup = $p2flux->createSubscription(['recipient' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', 'amount' => '10.00', 'period' => 2592000, 'notify_url' => 'https://shop.example/p2flux']);
 // $setup['setup_token'] and $setup['salt'] as on Base; the buyer pays period 0 when they sign.
 $reg = $tron->subscriptionRegistered(['subscription_id' => '0x...', 'network' => 'tron']); // merchant token needed
-$charged = $p2flux->charge($reg['subscription']);   // $charged->net, ->fee, ->gasReimbursement, ->periodStart
+$charged = $p2flux->charge($reg['subscription']);   // no merchant_ref on Tron (not sent); $charged->net, ->fee, ->gasReimbursement, ->periodStart
 $now = $p2flux->status($reg['subscription']);       // allowance_ok, balance_ok, period_index, next_period_at
 $cancel = $p2flux->prepareSubscriptionCancellation($reg['subscription']); // the buyer's revoke call (to, data)
 ```
@@ -422,17 +422,32 @@ takes USDT. `paymentLinkStatus()`, `collectPaymentLink()` and `stopPaymentLink()
 
 **Refunds.** A Tron payment is refunded on Tron. The merchant's wallet sends the USDT itself: `prepareRefund()`
 returns the exact `transfer` to sign (it needs a merchant token for the receiving wallet), then `verifyRefund()`
-checks it. `REFUND_CONFIRMING` means wait and ask again about the same transaction. A payment through a Tron link
+checks it. Still settling comes back exactly as on Base (`error` / `code` `REFUND_CONFIRMING`, `action` `WAIT`),
+so an existing `($v['error'] ?? $v['code'] ?? '') === 'REFUND_CONFIRMING'` check keeps working. It means wait and ask again about the same transaction. A payment through a Tron link
 is refunded with `['manage' => ..., 'tx_hash' => ...]` instead of the intent; `tx_hash` takes the Tron id with or
 without `0x`. A dual (Base) order that the buyer paid on Tron cannot be refunded through the API yet: that is
 coming, pending a backend change. Until then, send it from your Tron wallet yourself.
 
-**Webhooks** from both APIs are signed with the same key, so `verifyWebhook()` and `handleNotification()` work
-unchanged. Tron events carry `network` 'tron' and `tx_id`; `P2FluxClient::normalizeWebhookEvent($event)` gives
-one shape for both (`type`, `network`, `tx_id`, `event_id`, `event_created_at` and the event's data). With
-`link_id`, `handleNotification()` matches a Tron link payment by the link id inside its intent (Tron link payments
-have a random reference), trusted once the Tron API has verified that intent. `capabilities('tron')` describes
-the Tron API. For anything not wrapped, `tronPost($path, $body)` calls the Tron API with the same error handling.
+**Webhooks** from both APIs are signed with the same key, so `verifyWebhook()` needs no change. Tron events carry
+`network` 'tron' and `tx_id`; `P2FluxClient::normalizeWebhookEvent($event)` gives one shape for both (`type`,
+`network`, `tx_id`, `event_id`, `event_created_at` and the event's data). Which handler answers what:
+
+| Event | Answered by |
+|---|---|
+| `payment.paid` for an intent (Tron or Base) | `handleNotification($event, ['reference' => ...])`, verified by the transaction |
+| `payment.paid` for a Tron link | `handleNotification($event, ['link_id' => ...])`: the link id inside the intent, trusted after the Tron verify |
+| `payment.paid` for a link paid on its OTHER network (no `intent` in the event) | `handleNotification($event, ['link_id' => ..., 'manage' => ...])`: an invoice is confirmed from its manage view; anything else answers `NEEDS_LINK_STATUS` (answer 2xx, reconcile with `paymentLinkStatus()`) |
+| `subscription.created` | `handleSubscriptionCreated()` |
+| `subscription.charged` / `.updated` / `.held` of a link | `handleNotification($event, ['link_id' => ..., 'manage' => ...])` (`.held`: `held_reason`, e.g. `NETWORK_FEE_HIGH`) |
+| `subscription.charged` of a direct Tron subscription (period 0, no `link_id`) | `UNKNOWN_EVENT`: answer 2xx; use `status()` |
+
+`capabilities('tron')` describes the Tron API. For anything not wrapped, `tronPost($path, $body)` calls the Tron
+API with the same error handling (`$path` is an API path such as `/v1/subscriptions/finalize`, never a URL).
+
+**Custom transports.** Tron needs a transport that takes `($url, $payload, $timeout, $headers, $method)`: Tron's
+GET calls pass `'GET'` as the fifth argument, and with `merchantToken` / `partnerKey` the headers come fourth. A
+transport that would drop either is refused before the call with `TRANSPORT_TOO_OLD`; Base calls are sent exactly
+as before. On WordPress, call `wp_remote_request()` with `'method' => $method` and the headers.
 
 ## Charge AI agents (x402 paywall)
 

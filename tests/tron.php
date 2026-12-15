@@ -265,7 +265,10 @@ check('Tron prepareRefund: intent, tx_id without 0x, amount', $api->calls[0]['ur
 check('Tron prepareRefund answers the transfer to sign', $prep['transfer']['to'] === 'TPayer' && $prep['network'] === 'tron');
 $v = $client->verifyRefund(['intent' => $intent, 'tx_hash' => TXID], '5000000', '0x' . str_repeat('ef', 32));
 check('Tron verifyRefund: refund_tx_id without 0x', $api->calls[1]['payload'] === ['intent' => $intent, 'tx_id' => TXID, 'refund_amount' => '5000000', 'refund_tx_id' => str_repeat('ef', 32)]);
-check('Tron CONFIRMING is REFUND_CONFIRMING / WAIT, not an exception', $v['status'] === 'REFUND_CONFIRMING' && $v['action'] === 'WAIT' && $v['refund_tx_hash'] === '0x' . str_repeat('ef', 32));
+check('Tron CONFIRMING is Base\'s REFUND_CONFIRMING / WAIT, not an exception', $v['error'] === 'REFUND_CONFIRMING' && $v['code'] === 'REFUND_CONFIRMING' && $v['action'] === 'WAIT' && $v['refund_tx_hash'] === '0x' . str_repeat('ef', 32) && $v['network'] === 'tron');
+// The check WooCommerce, Tipster and examples/refund.php run on a verdict: confirming, never a mismatch.
+$wooCode = isset($v['error']) ? (string) $v['error'] : (isset($v['code']) ? (string) $v['code'] : '');
+check('the Woo / examples refund check reads a Tron CONFIRMING as confirming', $wooCode === 'REFUND_CONFIRMING' && ($v['error'] ?? $v['code'] ?? '') === 'REFUND_CONFIRMING' && ($v['status'] ?? '') !== 'REFUNDED');
 $manage = tok('p2lm1', ['c' => NILE]);
 $api = new Api(['/v1/refunds/verify' => [200, ['network' => 'tron', 'status' => 'REFUNDED', 'refund_tx_id' => str_repeat('ef', 32), 'refund_amount' => '5.000000', 'refunded_units' => '5000000', 'refund_state' => 'refunded']]]);
 $r = client($api)->verifyRefund(['manage' => $manage, 'tx_hash' => TXID], '5000000', str_repeat('ef', 32));
@@ -401,9 +404,11 @@ check('verifyPayment: settlement receipt', $refused(fn () => $client->verifyPaym
 check('prepareRefund: a Tron renewal', $refused(fn () => $client->prepareRefund(['subscription' => tok('p2ts1'), 'tx_hash' => '0x' . TXID], '1'), ['subscription']));
 check('prepareRefund: period_index with a Tron intent', $refused(fn () => $client->prepareRefund(['intent' => tok('p2t2'), 'tx_hash' => TXID, 'period_index' => 0], '1'), ['period_index']));
 check('setExchangeSeller: a signed opt-in', $refused(fn () => $client->setExchangeSeller(['wallet' => TRON, 'action' => 'enable', 'issued_at' => 1, 'signature' => '0x']), ['issued_at', 'signature']));
-$c = $client->charge(tok('p2ts1'), 'INV-1');
-check('charge: merchant_ref comes back as a result', !$c->ok && $c->status === 'INVALID_REQUEST' && $c->action === 'INVALID_REQUEST' && !$c->retryable && $c->network === 'tron' && $c->raw['options'] === ['merchant_ref']);
 check('nothing was sent', $api->calls === []);
+$cap1 = tok('p2ts1');
+$client->charge($cap1, 'INV-1');
+check('charge: merchant_ref is not sent to Tron (its /v1/charges takes the capability only), the charge goes ahead', $api->calls[0]['url'] === T_API . '/v1/charges' && $api->calls[0]['payload'] === ['subscription' => $cap1]);
+$api->calls = [];
 check('a null option is not an option', $client->createPayment(['recipient' => TRON, 'amount' => '1', 'gas_payment_mode' => null]) === ['network' => 'tron'] && count($api->calls) === 1);
 
 // --- the routes added in JS review 1, with answers captured from api-test ---------------------
@@ -460,6 +465,144 @@ $client = client($api);
 check('no capabilities: the subscription is still made, contract empty', $client->createSubscription(['recipient' => TRON, 'amount' => '10', 'period' => 86400])['contract'] === '');
 $client->createSubscription(['recipient' => TRON, 'amount' => '10', 'period' => 86400]);
 check('a failed contract ask is asked again next time', count(array_filter($api->calls, static fn (array $c): bool => str_ends_with($c['url'], '/capabilities'))) === 2);
+
+// --- review 1: confirming payments, cross-network link events, subscription.held, transports ------
+
+$intent = tok('p2t2', ['reference' => '0x' . str_repeat('11', 32)]);
+$api = new Api(['tron:/v1/payments/verify' => [200, ['valid' => false, 'code' => 'PAYMENT_NOT_FOUND', 'status' => 'confirming']]]);
+$v = client($api)->verifyPayment($intent, '');
+check('a Tron payment still settling is Base\'s PAYMENT_CONFIRMING / WAIT', $v['valid'] === false && $v['code'] === 'PAYMENT_CONFIRMING' && $v['action'] === 'WAIT' && $v['status'] === 'confirming');
+$r = client($api)->recoverPayment($intent);
+check('recoverPayment: settling is found (PAYMENT_CONFIRMING), as on Base', $r['found'] === true && $r['code'] === 'PAYMENT_CONFIRMING' && $r['order_status'] === 'confirming');
+$note = ['id' => 'e', 'type' => 'payment.paid', 'data' => ['network' => 'tron', 'intent' => $intent, 'reference' => '0x' . str_repeat('11', 32), 'tx_id' => TXID]];
+$e = thrown(fn () => client($api)->handleNotification($note, ['reference' => '0x' . str_repeat('11', 32)]));
+check('a settling Tron payment.paid throws WAIT (answer 5xx, it comes again)', $e?->status === 'PAYMENT_CONFIRMING' && $e->action === 'WAIT');
+
+// Cross-network link legs, as core sends them (b03749d services/webhooks.ts tronLegs, e209537 api-tron/src/webhooks.ts).
+$lid = '0x' . str_repeat('c8', 16);
+$legRef = '0x' . str_repeat('44', 32);
+$legTx = '0x' . str_repeat('ef', 32);
+$onTron = ['id' => 'e3', 'type' => 'payment.paid', 'data' => ['network' => 'tron', 'reference' => $legRef, 'tx_hash' => $legTx, 'amount' => '5.000000', 'received' => '5.000000', 'block_number' => '123', 'gas_payment_mode' => 'native', 'link_id' => $lid]];
+$onBase = ['id' => 'e4', 'type' => 'payment.paid', 'data' => ['network' => 'base', 'reference' => $legRef, 'tx_hash' => $legTx, 'amount' => '5.000000', 'paid' => '5.000000', 'paid_at' => 9, 'payer' => '0x' . str_repeat('aa', 20), 'block_number' => '77', 'link_id' => $lid]];
+$baseManage = tok('p2lm1', ['c' => 84532, 'k' => 'o', 'i' => $lid]);
+$tronManage = tok('p2lm1', ['c' => NILE, 'k' => 'o', 'i' => $lid]);
+// Base invoice view, its Tron payment decided (b03749d routes/links.ts: legPayment(paid, owner)).
+$baseView = ['kind' => 'once', 'id' => $lid, 'state' => 'open', 'paid' => true, 'payment' => ['network' => 'tron', 'tx_hash' => $legTx, 'block_number' => '123', 'reference' => $legRef, 'amount_units' => '5000000', 'timestamp' => 9]];
+$api = new Api(['base:/v1/links/status' => [200, $baseView]]);
+$r = client($api)->handleNotification($onTron, ['link_id' => $lid, 'manage' => $baseManage]);
+check('a Base invoice paid on Tron is confirmed from the link view (tx + reference)', $r['confirmed'] === true && $r['dedupe_key'] === "{$legRef}:{$legTx}" && $r['payment']['network'] === 'tron' && $api->calls[0]['payload'] === ['manage' => $baseManage], json_encode($r));
+$api = new Api(['base:/v1/links/status' => [200, ['payment' => ['tx_hash' => '0x' . str_repeat('01', 32)] + $baseView['payment']] + $baseView]]);
+$r = client($api)->handleNotification($onTron, ['link_id' => $lid, 'manage' => $baseManage]);
+check('the view names another transaction: NOT_YOUR_ORDER', $r['confirmed'] === false && $r['reason'] === 'NOT_YOUR_ORDER');
+$api = new Api(['base:/v1/links/status' => [200, ['paid' => false, 'payment' => null] + $baseView]]);
+$e = thrown(fn () => client($api)->handleNotification($onTron, ['link_id' => $lid, 'manage' => $baseManage]));
+check('not paid in the view yet: thrown RETRY_LATER (comes again)', $e?->status === 'PAYMENT_NOT_FOUND' && $e->action === 'RETRY_LATER');
+// Tron invoice view, its Base payment decided (e209537 link-routes.ts view()).
+$tronView = ['network' => 'tron', 'kind' => 'once', 'id' => $lid, 'state' => 'open', 'paid' => true, 'payment' => ['network' => 'base', 'tx_id' => $legTx, 'tx_hash' => $legTx, 'reference' => $legRef, 'paid_units' => '5000000', 'paid' => '5.000000', 'paid_at' => 9]];
+$api = new Api(['tron:/v1/links/status' => [200, $tronView]]);
+$r = client($api)->handleNotification($onBase, ['link_id' => $lid, 'manage' => $tronManage]);
+check('a Tron invoice paid on Base is confirmed from the Tron link view', $r['confirmed'] === true && $r['payment']['network'] === 'base' && $api->calls[0]['url'] === T_API . '/v1/links/status', json_encode($r));
+$api = new Api();
+$r = client($api)->handleNotification($onTron, ['link_id' => $lid]);
+check('no manage token: NEEDS_LINK_STATUS (not MALFORMED), no call', $r['confirmed'] === false && $r['reason'] === 'NEEDS_LINK_STATUS' && str_contains((string) $r['detail'], 'manage') && $api->calls === []);
+$r = client($api)->handleNotification($onTron, ['link_id' => '0x' . str_repeat('00', 16), 'manage' => $baseManage]);
+check('another link: NOT_YOUR_ORDER', $r['reason'] === 'NOT_YOUR_ORDER' && $api->calls === []);
+$api = new Api(['base:/v1/links/status' => [200, ['kind' => 'reusable', 'id' => $lid, 'payments' => [$baseView['payment']]]]]);
+$r = client($api)->handleNotification($onTron, ['link_id' => $lid, 'manage' => $baseManage]);
+check('a reusable link\'s other-network payment: NEEDS_LINK_STATUS (the view does not say final)', $r['confirmed'] === false && $r['reason'] === 'NEEDS_LINK_STATUS');
+$api = new Api(['base:/v1/links/status' => [200, $baseView]]);
+$r = client($api)->handleNotification(['data' => ['network' => 'base'] + $onTron['data']] + $onTron, ['link_id' => $lid, 'manage' => $baseManage]);
+check('an event on the link\'s own network without an intent is not confirmed from the view', $r['confirmed'] === false && $r['reason'] === 'NEEDS_LINK_STATUS');
+
+// Dual link status: the Tron legs as Base lists them (b03749d services/parent.ts legPayment).
+$api = new Api(['base:/v1/links/status' => [200, ['kind' => 'reusable', 'id' => $lid, 'payments' => [
+    ['tx_hash' => '0x' . str_repeat('aa', 32), 'block_number' => '5', 'reference' => '0x' . str_repeat('01', 32), 'amount_units' => '1000000', 'timestamp' => 3],
+    ['network' => 'tron', 'tx_hash' => $legTx, 'block_number' => '', 'reference' => $legRef, 'amount_units' => '2000000', 'timestamp' => 4],
+]]]]);
+$st = client($api)->paymentLinkStatus(['manage' => $baseManage]);
+check('dual Base link status: legs as Base sends them, untouched', $st['payments'][1] === ['network' => 'tron', 'tx_hash' => $legTx, 'block_number' => '', 'reference' => $legRef, 'amount_units' => '2000000', 'timestamp' => 4] && !isset($st['payments'][0]['network']), json_encode($st));
+
+// Tron link subscription events, with the Tron link status (link-routes.ts subscriber()).
+$subId = '0x' . str_repeat('ab', 32);
+$sManage = tok('p2lm1', ['c' => NILE, 'k' => 's', 'i' => $lid]);
+$status = ['network' => 'tron', 'kind' => 'subscription', 'id' => $lid, 'chain_id' => NILE, 'state' => 'open',
+    'subscribers' => [['subscription_id' => $subId, 'payer' => TRON, 'state' => 'active', 'started_at' => 1, 'last_period' => 2, 'paid_count' => 3, 'last_tx' => str_repeat('ef', 32), 'next_attempt_at' => 9]]];
+$api = new Api(['tron:/v1/links/status' => [200, $status]]);
+$ev = ['id' => 'e5', 'type' => 'subscription.charged', 'data' => ['network' => 'tron', 'link_id' => $lid, 'subscription_id' => $subId, 'payer' => TRON, 'state' => 'active', 'paid_count' => 3, 'period_index' => 2, 'tx_id' => str_repeat('ef', 32)]];
+$r = client($api)->handleNotification($ev, ['link_id' => $lid, 'manage' => $sManage]);
+check('Tron link subscription.charged, current period: confirmed', $r['confirmed'] === true && $r['dedupe_key'] === "{$subId}:2" && $api->calls[0]['url'] === T_API . '/v1/links/status');
+$ev['data']['period_index'] = 1;
+check('Tron link subscription.charged, older period: NOT_CURRENT', client($api)->handleNotification($ev, ['link_id' => $lid, 'manage' => $sManage])['reason'] === 'NOT_CURRENT');
+$ev['data']['period_index'] = 3;
+check('Tron link subscription.charged, future period: NOT_CHARGED', client($api)->handleNotification($ev, ['link_id' => $lid, 'manage' => $sManage])['reason'] === 'NOT_CHARGED');
+$ev['type'] = 'subscription.updated';
+$r = client($api)->handleNotification($ev, ['link_id' => $lid, 'manage' => $sManage]);
+check('Tron link subscription.updated: confirmed with the API subscriber', $r['confirmed'] === true && $r['subscriber']['state'] === 'active');
+// subscription.held (e209537 links.ts announceHold).
+$held = ['id' => 'e6', 'type' => 'subscription.held', 'data' => ['network' => 'tron', 'link_id' => $lid, 'subscription_id' => $subId, 'payer' => TRON, 'state' => 'active', 'paid_count' => 3, 'period_index' => 3, 'reason' => 'NETWORK_FEE_HIGH', 'network_fee_units' => '900000']];
+$r = client($api)->handleNotification($held, ['link_id' => $lid, 'manage' => $sManage]);
+check('subscription.held: answered from the API subscriber, no throw', $r['confirmed'] === true && $r['type'] === 'subscription.held' && $r['held_reason'] === 'NETWORK_FEE_HIGH' && $r['subscriber']['subscription_id'] === $subId);
+// A direct Tron subscription's period 0 (e209537 subscriptions.ts: no link_id).
+$direct = ['id' => 'e7', 'type' => 'subscription.charged', 'data' => ['network' => 'tron', 'subscription_id' => $subId, 'payer' => TRON, 'state' => 'active', 'paid_count' => 1, 'period_index' => 0]];
+foreach (['with a reference' => ['reference' => '0x' . str_repeat('11', 32)], 'with a link' => ['link_id' => $lid, 'manage' => $sManage]] as $label => $expect) {
+    $api = new Api();
+    try {
+        $r = client($api)->handleNotification($direct, $expect);
+        check("a direct Tron subscription.charged {$label}: UNKNOWN_EVENT, no throw, no call", $r['confirmed'] === false && $r['reason'] === 'UNKNOWN_EVENT' && $api->calls === []);
+    } catch (Throwable $t) {
+        check("a direct Tron subscription.charged {$label}: UNKNOWN_EVENT, no throw, no call", false, get_class($t) . ': ' . $t->getMessage());
+    }
+}
+
+// tronPost takes an API path only: the merchant token never goes to another host.
+foreach (['https://evil.example/v1/x', '//evil.example/v1/x', '/v1/../admin', '/v1//x', 'v1/x', '/v2/x', '/v1/x?y=1', '/v1/X'] as $bad) {
+    $api = new Api();
+    try {
+        client($api)->tronPost($bad);
+        check("tronPost refuses {$bad}", false);
+    } catch (InvalidArgumentException) {
+        check("tronPost refuses {$bad}", $api->calls === []);
+    }
+}
+
+// Transports: a Tron call that needs the headers or the GET method is refused before sending, with what is missing.
+$three = static function (string $url, array $payload, int $timeout) use (&$sent): array {
+    $sent[] = $url;
+
+    return [200, ['network' => 'tron']];
+};
+$four = static function (string $url, array $payload, int $timeout, array $headers) use (&$sent): array {
+    $sent[] = $url;
+
+    return [200, ['network' => 'tron']];
+};
+$variadic = static function (...$args) use (&$sent): array {
+    $sent[] = $args[0];
+
+    return [200, ['network' => 'tron', 'operations' => ['subscription' => ['contract' => 'TC']]]];
+};
+$mk = static fn (callable $t, array $o = []): P2FluxClient => new P2FluxClient(['apiUrl' => 'https://api-test.p2flux.com', 'transport' => $t] + $o);
+$sent = [];
+$e = thrown(fn () => $mk($three)->capabilities('tron'));
+check('a 3-argument transport: Tron GET refused, TRANSPORT_TOO_OLD names $headers and $method', $e?->status === 'TRANSPORT_TOO_OLD' && $e->action === 'INVALID_REQUEST' && str_contains((string) $e->raw['detail'], '$headers and $method') && str_contains($e->getMessage(), 'wp_remote_request') && $sent === []);
+$e = thrown(fn () => $mk($three)->createSubscription(['recipient' => TRON, 'amount' => '10', 'period' => 86400]));
+check('a 3-argument transport: createSubscription refused before the setup is made', $e?->status === 'TRANSPORT_TOO_OLD' && $sent === []);
+$e = thrown(fn () => $mk($four)->capabilities('tron'));
+check('a 4-argument transport: Tron GET refused, names $method', $e?->status === 'TRANSPORT_TOO_OLD' && str_contains((string) $e->raw['detail'], 'takes 4 arguments; this Tron call also needs $method:') && $sent === []);
+$e = thrown(fn () => $mk($three, ['merchantToken' => 'p2mt1.x'])->prepareRefund(['intent' => tok('p2t2'), 'tx_hash' => TXID], '1'));
+check('a 3-argument transport with a merchant token: Tron POST refused (the token would be dropped)', $e?->status === 'TRANSPORT_TOO_OLD' && str_contains((string) $e->raw['detail'], '$headers') && $sent === []);
+$c = $mk($three, ['merchantToken' => 'p2mt1.x'])->charge(tok('p2ts1'));
+check('charge() through it: a TRANSPORT_TOO_OLD result, not retryable', !$c->ok && $c->status === 'TRANSPORT_TOO_OLD' && $c->action === 'INVALID_REQUEST' && !$c->retryable && $sent === []);
+$mk($three)->createPayment(['recipient' => TRON, 'amount' => '1']);
+check('a 3-argument transport, no token: a Tron POST is sent as before', count($sent) === 1);
+$mk($four, ['merchantToken' => 'p2mt1.x'])->prepareRefund(['intent' => tok('p2t2'), 'tx_hash' => TXID], '1');
+check('a 4-argument transport with a token: Tron POST sent', count($sent) === 2);
+$mk($variadic)->capabilities('tron');
+$mk($variadic, ['merchantToken' => 'p2mt1.x'])->createSubscription(['recipient' => TRON, 'amount' => '10', 'period' => 86400]);
+check('a variadic transport counts as enough', count($sent) === 5);
+$mk($three)->createPayment(['recipient' => '0x' . str_repeat('aa', 20), 'amount' => '1']);
+$mk($three, ['merchantToken' => 'p2mt1.x'])->createPayment(['recipient' => '0x' . str_repeat('aa', 20), 'amount' => '1']);
+check('Base calls never check the transport', count($sent) === 7);
 
 // --- every client method: a Tron value never reaches the Base API ----------------------------
 

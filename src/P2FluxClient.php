@@ -153,6 +153,8 @@ final class P2FluxClient
         'REFUND_RECORDED_ELSEWHERE' => 'INVALID_REQUEST',
         // A Tron token or address with an apiUrl that has no known Tron API: set `tronApiUrl`. No retry changes it.
         'TRON_NOT_CONFIGURED' => 'INVALID_REQUEST',
+        // A custom transport that would drop what a Tron call needs (the headers, the GET method): fix the transport.
+        'TRANSPORT_TOO_OLD' => 'INVALID_REQUEST',
     ];
 
     /** A Tron address as the Tron API takes it: base58, starting with T. */
@@ -166,6 +168,8 @@ final class P2FluxClient
     private string $tronApiUrl;
     /** The Tron recurring contract (base58), from Tron capabilities: asked once per client, a failure not kept. */
     private ?string $tronContract = null;
+    /** How many arguments the custom transport takes (variadic: any), read once by reflection. */
+    private ?int $transportArity = null;
 
     private string $apiUrl;
     private int $timeout;
@@ -562,6 +566,10 @@ final class P2FluxClient
         // A `T...` recipient: a subscription on Tron, renewed on Tron (no cross-network subscriptions).
         if (self::isTronAddress($terms['recipient'] ?? null)) {
             self::refuseBaseOnly(array_intersect_key($terms, array_flip(['allowance', 'return_url', 'contract_version'])));
+            // Checked first: the recurring contract is read with a GET, and a setup without it is not left half-made.
+            if ($this->tronApiUrl !== '') {
+                $this->requireTransport('GET');
+            }
             $body = $this->tronCall('/v1/subscriptions', $terms);
             /* Tron answers `setup` (not `setup_token`) and states the chain and salt only inside it. The salt is
              * what ties a `subscription.created` event to this setup (handleSubscriptionCreated()). */
@@ -1028,6 +1036,12 @@ final class P2FluxClient
             self::refuseBaseOnly(['settlement_receipt' => $settlementReceipt === '' ? null : $settlementReceipt]);
             $body = $this->tronCall('/v1/payments/verify', ['intent' => $intent] + ($txHash === '' ? [] : ['tx_id' => self::bareTx($txHash)]));
 
+            /* Base's shape for a payment that arrived and is settling (about a minute on Tron): PAYMENT_CONFIRMING / WAIT,
+             * never "not found" - a cron must not give up on it. Tron's own word ('confirming') stays in `status`. */
+            if (($body['valid'] ?? null) === false && ($body['status'] ?? null) === 'confirming') {
+                $body = ['code' => 'PAYMENT_CONFIRMING', 'error' => 'PAYMENT_CONFIRMING', 'action' => 'WAIT'] + $body;
+            }
+
             return self::withTxHash($body) + ['network' => 'tron'];
         }
         // A Tron-style id (64 hex, no 0x, as normalizeWebhookEvent() gives) of a dual order: Base needs the 0x.
@@ -1089,8 +1103,10 @@ final class P2FluxClient
             if (($v['valid'] ?? false) === true) {
                 return ['found' => true] + $v;
             }
+            // Settling, as Base answers it: found, PAYMENT_CONFIRMING - ask again. (Tron names no transaction yet then.)
+            $found = ($v['code'] ?? null) === 'PAYMENT_CONFIRMING';
 
-            return ['found' => false] + $v + (is_string($v['status'] ?? null) ? ['order_status' => $v['status']] : []);
+            return ['found' => $found] + $v + (is_string($v['status'] ?? null) ? ['order_status' => $v['status']] : []);
         }
         [$httpStatus, $body] = $this->post('/v1/payments/recover', ['intent' => $intent]);
 
@@ -1290,9 +1306,11 @@ final class P2FluxClient
     {
         // Never throws, so a Tron charge that cannot be sent (no Tron API, a Base-only option) is a result too.
         if (self::isTronToken($subscriptionRef)) {
-            $refused = $this->tronApiUrl === '' ? self::notConfigured() : self::baseOnly(['merchant_ref' => $merchantRef]);
-
-            return $refused !== null ? ChargeResult::fromArray($refused, 'tron') : $this->tronCharge('/v1/charges', ['subscription' => $subscriptionRef]);
+            /* $merchantRef is not sent: the Tron charge takes the capability only (core e209537 /v1/charges). It is your
+             * own label for this renewal - keep it on your side; the renewal itself goes ahead. */
+            return $this->tronApiUrl === ''
+                ? ChargeResult::fromArray(self::notConfigured(), 'tron')
+                : $this->tronCharge('/v1/charges', ['subscription' => $subscriptionRef]);
         }
         try {
             [, $body] = $this->post('/v1/charges', ['subscription' => $subscriptionRef] + ($merchantRef === null ? [] : ['merchant_ref' => $merchantRef]));
@@ -1489,6 +1507,9 @@ final class P2FluxClient
         if ($type === 'payment.paid') {
             // A Tron payment names its transaction `tx_id`.
             $tx = $data['tx_hash'] ?? $data['tx_id'] ?? null;
+            if (!is_string($data['intent'] ?? null) && is_string($tx) && is_string($data['link_id'] ?? null)) {
+                return $this->linkLegNotification($eventId, $data, $tx, $expect, $linkId, $no, $asked);
+            }
             if (!is_string($data['intent'] ?? null) || !is_string($tx)) {
                 return $no('MALFORMED');
             }
@@ -1532,7 +1553,12 @@ final class P2FluxClient
                 + array_filter(['merchant_ref_verified' => $verdict['merchant_ref_verified'] ?? null], 'is_bool');
         }
 
-        if ($type === 'subscription.charged' || $type === 'subscription.updated') {
+        if ($type === 'subscription.charged' || $type === 'subscription.updated' || $type === 'subscription.held') {
+            /* Only payment links' subscription events are answered here. A direct Tron subscription also announces
+             * period 0 as `subscription.charged` (no link_id): nothing to confirm - use status() / charge(). */
+            if (!is_string($data['link_id'] ?? null)) {
+                return $no('UNKNOWN_EVENT');
+            }
             $manage = (string) ($expect['manage'] ?? '');
             if ($manage === '' || $linkId === '') {
                 throw new \InvalidArgumentException("subscription events need link_id and manage (the link's manage token) in \$expect");
@@ -1560,6 +1586,12 @@ final class P2FluxClient
                 if ($type === 'subscription.updated') {
                     return ['confirmed' => true, 'event_id' => $eventId, 'type' => $type, 'subscriber' => $subscriber];
                 }
+                /* Tron: this period's renewal is on hold (`reason` NETWORK_FEE_HIGH, ...), nothing was sent. The subscriber
+                 * is the API's; the reason is the event's own word, a hint to show, never a reason to stop billing. */
+                if ($type === 'subscription.held') {
+                    return ['confirmed' => true, 'event_id' => $eventId, 'type' => $type, 'subscriber' => $subscriber]
+                        + (is_string($data['reason'] ?? null) ? ['held_reason' => $data['reason']] : []);
+                }
                 /* Only the subscriber's latest collected period: an older one (or one skipped and never
                  * paid) is not something to grant now - a newer charge event covers the subscription. */
                 $last = is_int($subscriber['last_period'] ?? null) ? $subscriber['last_period'] : -1;
@@ -1574,6 +1606,58 @@ final class P2FluxClient
         }
 
         return $no('UNKNOWN_EVENT');
+    }
+
+    /**
+     * `payment.paid` for a payment link's payment on the link's OTHER network: a Base link with `tron_recipient` paid
+     * on Tron, or a Tron link with a Base wallet paid on Base. These events name no intent (core b03749d
+     * services/webhooks.ts tronLegs, e209537 apps/api-tron/src/webhooks.ts), so there is nothing to verify the
+     * transaction against. An invoice (`once`) is confirmed from the link's manage view instead: both APIs show
+     * there only its one decided payment, final on either network. A reusable link's view lists the other
+     * network's payments without saying whether they are final, so that is not proof: NEEDS_LINK_STATUS.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $expect
+     * @return array<string, mixed>
+     */
+    private function linkLegNotification(string $eventId, array $data, string $tx, array $expect, string $linkId, \Closure $no, \Closure $asked): array
+    {
+        $reference = is_string($data['reference'] ?? null) ? strtolower($data['reference']) : '';
+        if ($linkId === '' || strtolower((string) $data['link_id']) !== $linkId || preg_match('/^0x[0-9a-f]{64}$/D', $reference) !== 1) {
+            return $no('NOT_YOUR_ORDER');
+        }
+        $needs = static fn (string $why): array => $no('NEEDS_LINK_STATUS', ['detail' => $why
+            . ' Answer 2xx and reconcile with paymentLinkStatus([\'manage\' => ...]); this event names no intent to verify.']);
+        $manage = is_string($expect['manage'] ?? null) ? $expect['manage'] : '';
+        if ($manage === '') {
+            return $needs('A payment on the link\'s other network: pass the link\'s manage token as $expect[\'manage\'].');
+        }
+        $answer = $asked(fn () => $this->paymentLinkStatus(['manage' => $manage]));
+        if (isset($answer['no'])) {
+            return $answer['no'];
+        }
+        $status = $answer['ok'];
+        if ((is_string($status['id'] ?? null) ? strtolower($status['id']) : '') !== $linkId) {
+            return $no('NOT_YOUR_ORDER');
+        }
+        $eventNetwork = ($data['network'] ?? null) === 'tron' ? 'tron' : 'base';
+        $linkNetwork = ($status['network'] ?? null) === 'tron' ? 'tron' : 'base';
+        if ($eventNetwork === $linkNetwork || ($status['kind'] ?? null) !== 'once') {
+            return $needs('Only an invoice link paid on its other network can be confirmed from the link view.');
+        }
+        $payment = ($status['paid'] ?? null) === true && is_array($status['payment'] ?? null) ? $status['payment'] : null;
+        // Announced only once decided: not paid in the view yet is a moment's lag - thrown, so it comes again.
+        if ($payment === null) {
+            throw new P2FluxException('PAYMENT_NOT_FOUND', 'RETRY_LATER', $status);
+        }
+        $hash = static fn (mixed $id): string => is_string($id) ? '0x' . strtolower(self::bareTx($id)) : '';
+        if ($hash($payment['tx_hash'] ?? $payment['tx_id'] ?? null) !== $hash($tx) || strtolower((string) ($payment['reference'] ?? '')) !== $reference) {
+            return $no('NOT_YOUR_ORDER', ['payment' => $payment]);
+        }
+
+        return ['confirmed' => true, 'event_id' => $eventId, 'type' => 'payment.paid', 'dedupe_key' => $reference . ':' . $hash($tx), 'payment' => $payment + ['network' => $eventNetwork]]
+            + array_filter(['merchant_ref' => $status['merchant_ref'] ?? null], 'is_string')
+            + array_filter(['merchant_ref_verified' => $status['merchant_ref_verified'] ?? null], 'is_bool');
     }
 
     /**
@@ -1889,6 +1973,11 @@ final class P2FluxClient
      */
     public function tronPost(string $path, array $body = []): array
     {
+        // A path only: no host, no `..`, no `//` - the merchant token and partner key go wherever the URL points.
+        if (preg_match('~^/v1(/[a-z0-9_-]+)+$~D', $path) !== 1) {
+            throw new \InvalidArgumentException("tronPost needs an API path such as '/v1/subscriptions/finalize'");
+        }
+
         return $this->tronCall($path, $body);
     }
 
@@ -1901,8 +1990,33 @@ final class P2FluxClient
         if ($this->tronApiUrl === '') {
             throw new P2FluxException('TRON_NOT_CONFIGURED', 'INVALID_REQUEST', self::notConfigured());
         }
+        $this->requireTransport($method);
 
         return $this->send($this->tronApiUrl, $path, $payload, $method);
+    }
+
+    /**
+     * A Tron call through a custom transport that would silently drop what it needs - the merchant token / partner
+     * key headers (4th argument) or the GET method (5th) - is refused before anything is sent: TRANSPORT_TOO_OLD.
+     * Base calls never check this; they are sent exactly as before.
+     */
+    private function requireTransport(string $method): void
+    {
+        $needs = $method === 'GET' ? 5 : ($this->limitHeaders !== [] ? 4 : 0);
+        if ($needs === 0 || $this->transport === null) {
+            return;
+        }
+        if ($this->transportArity === null) {
+            $f = new \ReflectionFunction(\Closure::fromCallable($this->transport));
+            $this->transportArity = $f->isVariadic() ? PHP_INT_MAX : $f->getNumberOfParameters();
+        }
+        if ($this->transportArity >= $needs) {
+            return;
+        }
+        $names = array_slice(['$url', '$payload', '$timeout', '$headers', '$method'], $this->transportArity, $needs - $this->transportArity);
+        $detail = 'the transport takes ' . $this->transportArity . ' arguments; this Tron call also needs ' . implode(' and ', $names)
+            . ': accept ($url, $payload, $timeout, $headers, $method) and send them (WordPress: wp_remote_request with headers and method)';
+        throw new P2FluxException('TRANSPORT_TOO_OLD', 'INVALID_REQUEST', ['error' => 'TRANSPORT_TOO_OLD', 'action' => 'INVALID_REQUEST', 'detail' => $detail], 'TRANSPORT_TOO_OLD: ' . $detail);
     }
 
     /**
@@ -1925,7 +2039,8 @@ final class P2FluxClient
         try {
             [, $body] = $this->tronSend($path, $payload);
         } catch (P2FluxException $e) {
-            return ChargeResult::fromArray(['status' => 'NETWORK_ERROR'] + $e->raw, 'tron');
+            // A transport refused here is not an outage: its own code, never "retry later".
+            return ChargeResult::fromArray($e->status === 'TRANSPORT_TOO_OLD' ? $e->raw : ['status' => 'NETWORK_ERROR'] + $e->raw, 'tron');
         }
 
         return ChargeResult::fromArray($body, 'tron');
@@ -2145,7 +2260,7 @@ final class P2FluxClient
      * was already refunded. One refund per payment is YOUR record to enforce - reserve the order row
      * before calling this, not after.
      *
-     * @param array{intent?: string, subscription?: string, tx_hash: string, period_index?: int} $original
+     * @param array{intent?: string, subscription?: string, manage?: string, tx_hash?: string, tx_id?: string, period_index?: int} $original
      * @return array{refund_token: string, refund_amount: string, merchant: string, payer: string, ...}
      */
     public function prepareRefund(array $original, string $amountUnits): array
@@ -2176,7 +2291,7 @@ final class P2FluxClient
      * Still confirming is `REFUND_CONFIRMING`, which is a waiting state: poll the SAME hash. Never
      * send a second refund because the first has not confirmed yet.
      *
-     * @param array{intent?: string, subscription?: string, tx_hash: string, period_index?: int} $original
+     * @param array{intent?: string, subscription?: string, manage?: string, tx_hash?: string, tx_id?: string, period_index?: int} $original
      * @return array{status?: string, refund_tx_hash?: string, code?: string, error?: string, ...}
      */
     public function verifyRefund(array $original, string $amountUnits, string $refundTxHash): array
@@ -2185,7 +2300,8 @@ final class P2FluxClient
             [$httpStatus, $body] = $this->tronSend('/v1/refunds/verify', self::tronRefundBody($original) + ['refund_amount' => $amountUnits, 'refund_tx_id' => self::bareTx($refundTxHash)]);
             // Tron answers a refund still settling as `CONFIRMING`: the same waiting state as Base's REFUND_CONFIRMING.
             if (($body['status'] ?? null) === 'CONFIRMING') {
-                $body = ['status' => 'REFUND_CONFIRMING', 'action' => 'WAIT'] + $body;
+                // Exactly Base's answer (error/code REFUND_CONFIRMING, action WAIT), which existing refund code checks.
+                $body = ['error' => 'REFUND_CONFIRMING', 'code' => 'REFUND_CONFIRMING', 'action' => 'WAIT'] + $body;
             }
             $code = (string) ($body['code'] ?? $body['error'] ?? $body['status'] ?? '');
             if ($httpStatus >= 400 && $code !== 'REFUND_CONFIRMING') {

@@ -11,22 +11,25 @@
   `INVALID_REQUEST`); `charge()` and `collectPaymentLink()` return it as a result.
 - Routed: `createPayment`, `resolvePayment` (Tron `pay` merged in), `verifyPayment` (Tron: `''` as the hash lets
   the API find the payment; `tx_id` sent without 0x), `recoverPayment` (Tron: verify without an id; not found adds
-  `order_status`), `createSubscription` (Tron `setup` also as `setup_token`, `salt` and `chain_id` read from it,
+  `order_status`; a payment still settling is `code` / `error` `PAYMENT_CONFIRMING`, `action` `WAIT` as on Base,
+  and `recoverPayment` reports it `found`), `createSubscription` (Tron `setup` also as `setup_token`, `salt` and `chain_id` read from it,
   `contract` from Tron capabilities, asked once per client), `resolveSubscription`, `handleSubscriptionCreated`,
   `charge`, `status` (Base keys `active`, `charged_this_period`, `period_index`, `period_start`, `period_end`,
   `next_period_at` computed from the Tron numbers), `prepareSubscriptionCancellation` (Tron `revoke` call as `to`,
   `data`, `description`), `createPaymentLink`, `openPaymentLink`, `paymentLinkStatus`, `collectPaymentLink`,
   `stopPaymentLink`, `prepareRefund` / `verifyRefund` (a Tron intent, or a Tron link payment's `manage` token, with
-  `tx_hash`; Tron `CONFIRMING` reads as `REFUND_CONFIRMING` / `WAIT`), `resolveRefund`, `webhookDeliveries`,
+  `tx_hash`; Tron `CONFIRMING` comes back in Base's shape: `error` and `code` `REFUND_CONFIRMING`, `action`
+  `WAIT`, Tron's own `status` kept), `resolveRefund`, `webhookDeliveries`,
   `redeliverWebhook`, `createMerchantToken` (a `T...` wallet), `capabilities('tron')` (GET; its token mapped into
   `tokens`), `handleNotification` (Tron `payment.paid` with `tx_id`; with `link_id`, a Tron link payment is matched
-  by the link id inside its intent, trusted only after the Tron verify), and the exchange path
+  by the link id inside its intent, trusted only after the Tron verify; see below for a link's payment on its other
+  network and the subscription events), and the exchange path
   (`startExchangePayment`, `exchangePaymentStatus`, `acceptExchangePayment`, `setExchangeSeller`,
   `exchangeSellerStatus`) on Tron's push orders.
 - Dual merchants: `tron_recipient` on `createPayment` and `createPaymentLink` (passed to the Base API as given).
 - Base-only options on a Tron call (`gas_payment_mode`, `contract_version`, `private_payment`, `exchange`,
   `exchange_tolerance_bps`, `confirmation`, `tron_recipient` with a `T...` recipient, `allowance`, subscription
-  `return_url`, `sponsored`, a settlement receipt, a charge's `merchant_ref`, a Tron capability or `period_index`
+  `return_url`, `sponsored`, a settlement receipt, a Tron capability or `period_index`
   in a refund original, a signed exchange opt-in) are refused locally: `INVALID_REQUEST`, `raw['reason']`
   `BASE_ONLY_OPTION`, `raw['options']`. Base-only methods given a Tron token or address (`finalizeSubscription`,
   `subscribePaymentLink`, `recoverCharge`, `createAllowanceRestoreSession`, `resolveAllowanceRestore`,
@@ -41,9 +44,24 @@
   `$periodEnd`. Link payments listed the Tron way also get `tx_hash`, `amount_units` and `timestamp`.
 - Codes: `NETWORK_FEE_HIGH`, `TOKEN_FEE_ENABLED` (`RETRY_LATER`), `NETWORK_FEE_ABOVE_SIGNED_MAX`,
   `PAYER_PERMISSIONS_CHANGED`, `PAYER_PERMISSIONS_UNSUPPORTED` (`CUSTOMER_ACTION_REQUIRED`),
-  `REFUND_PAYER_UNSUPPORTED`, `REFUND_RECORDED_ELSEWHERE`, `TRON_NOT_CONFIGURED` (`INVALID_REQUEST`). No new action.
+  `REFUND_PAYER_UNSUPPORTED`, `REFUND_RECORDED_ELSEWHERE`, `TRON_NOT_CONFIGURED`, `TRANSPORT_TOO_OLD` (`INVALID_REQUEST`). No new action.
 - `CurlTransport` takes an optional fifth argument `$method` ('POST' by default, 'GET' for Tron capabilities).
 - `verifyPayment` on Base adds the `0x` to a 64-hex transaction hash given without it.
+- `charge($tronCapability, $merchantRef)`: the Tron charge takes the capability only, so `$merchantRef` is not
+  sent (and not echoed); the renewal goes ahead. Keep the ref on your side.
+- `handleNotification` and payment links paid on their OTHER network (a Base link with `tron_recipient` paid on
+  Tron, a Tron link with a Base wallet paid on Base): the API sends these `payment.paid` events without an intent.
+  For an invoice link, pass `['link_id' => ..., 'manage' => ...]`: the event is confirmed from the link's own
+  manage view (its one decided payment, matched on transaction and reference). Otherwise the answer is
+  `reason` `NEEDS_LINK_STATUS` (not confirmed, no exception: answer 2xx and reconcile with
+  `paymentLinkStatus(['manage' => ...])`). A reusable link's other-network payment is always `NEEDS_LINK_STATUS`
+  for now (its view does not say the payment is final; a backend change will add the intent to these events).
+- `handleNotification`: `subscription.held` (Tron: this period's renewal is on hold, `held_reason` e.g.
+  `NETWORK_FEE_HIGH`) is answered like `subscription.updated` (confirmed from the link's subscriber). A direct
+  (non-link) Tron subscription's `subscription.charged` for period 0 (no `link_id`) answers `UNKNOWN_EVENT`
+  instead of throwing; use `status()` / `subscriptionRegistered()` for it.
+- `tronPost($path)` takes an API path only (`/v1/...`, lowercase letters, digits, `_`, `-`): anything with a host,
+  `..`, `//` or a query throws `InvalidArgumentException`.
 
 ### Upgrade notes (Base merchants)
 
@@ -51,8 +69,16 @@
   properties (`$network` is 'base' on Base, `$txId` the hash).
 - A `T...` recipient now creates a Tron payment, subscription or link (before: the Base API refused it). With an
   `apiUrl` of your own and no `tronApiUrl`, it throws `TRON_NOT_CONFIGURED`.
-- A custom `transport` gets a fifth argument ('GET', after the headers) only for `capabilities('tron')`. A
-  transport that ignores it POSTs, which the Tron API refuses; nothing else changes for it.
+- **Custom transports and Tron.** A custom `transport` gets a fifth argument ('GET', after the headers) for
+  Tron's GET calls (`capabilities('tron')`, and `createSubscription()` with a `T...` recipient, which reads the
+  recurring contract). With `merchantToken` or `partnerKey` set, every call passes the headers as the fourth
+  argument. Before a Tron call, the client counts the transport's parameters: one that would drop what the call
+  needs (fewer than 5 for a GET; fewer than 4 when a token or key is set) is refused before anything is sent with
+  `TRANSPORT_TOO_OLD` (action `INVALID_REQUEST`, `raw['detail']` names the missing arguments). A variadic
+  transport counts as enough. Base calls are never checked and are sent exactly as before.
+  WordPress / WooCommerce / Tipster: accept `($url, $payload, $timeout, $headers = [], $method = 'POST')` and
+  call `wp_remote_request($url, ['method' => $method, 'headers' => $headers + ['Content-Type' => ...], ...])`
+  (a GET sends no body).
 - `match` / `switch` on statuses or actions: the new codes above can arrive (from Tron calls only).
 - A hex salt in `handleSubscriptionCreated` is accepted only for a Tron event; with a Base event it throws the
   same `InvalidArgumentException` as before.
