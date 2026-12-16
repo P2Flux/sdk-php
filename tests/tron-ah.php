@@ -219,6 +219,19 @@ $c = client($api)->charge(tok('p2ts1'));
 check('H: charging a duplicate: STOP_SUBSCRIPTION, reason and duplicateOf', !$c->ok && $c->status === 'PERMISSION_REVOKED' && $c->action === 'STOP_SUBSCRIPTION' && $c->reason === 'DUPLICATE_SETUP_USE' && $c->duplicateOf === FIRST && !$c->retryable, json_encode($c->raw));
 check('H: subscriptionRegistered names duplicate_of', client($api)->subscriptionRegistered(['subscription_id' => SUB, 'network' => 'tron'])['duplicate_of'] === FIRST);
 
+// --- senior round 2: Base H and the duplicate evidence (core c1f0460) -------------------------------------------
+
+$api = new Api(['base:/v1/subscriptions/finalize' => [409, ['error' => 'SETUP_ALREADY_USED', 'action' => 'INVALID_REQUEST', 'reason' => 'SETUP_USED_BY_OTHER_WALLET']]]);
+$e = thrown(fn () => client($api)->finalizeSubscription('p2setup1.x', BASE, '0x' . str_repeat('11', 65)));
+check('Base H: another wallet: SETUP_ALREADY_USED / SETUP_USED_BY_OTHER_WALLET from the Base API', $e instanceof P2FluxException && $e->status === 'SETUP_ALREADY_USED' && $e->action === 'INVALID_REQUEST' && $e->raw['reason'] === 'SETUP_USED_BY_OTHER_WALLET' && $api->calls[0]['url'] === 'https://api-test.p2flux.com/v1/subscriptions/finalize', (string) $e);
+
+$evidence = ['original_subscription_id' => FIRST, 'original_tx_id' => TXID, 'duplicate_tx_id' => str_repeat('cd', 32), 'merchant_received' => '9.800000', 'refund_to' => TRON, 'charges' => 'blocked', 'evidence' => 'complete'];
+check('duplicate evidence on registered (passed through)', client(new Api(['tron:/v1/subscriptions/registered' => [200, ['network' => 'tron', 'subscription_id' => SUB, 'state' => 'active', 'duplicate_of' => FIRST, 'duplicate' => $evidence]]]))->subscriptionRegistered(['subscription_id' => SUB, 'network' => 'tron'])['duplicate'] === $evidence);
+$cap2 = tok('p2ts1', ['salt' => $salt, 'amount' => '10000000', 'period' => 2592000]);
+$body = json_encode(['id' => 'e3', 'type' => 'subscription.created', 'data' => ['network' => 'tron', 'subscription' => $cap2, 'subscription_id' => SUB, 'payer' => TRON, 'duplicate_of' => FIRST, 'duplicate' => $evidence]]);
+$r = client(new Api())->handleSubscriptionCreated($body, $signed($body), ['salt' => $salt, 'keys' => $keys, 'now' => T]);
+check('duplicate evidence on the created event: not confirmed, evidence returned, no capability', $r['confirmed'] === false && $r['reason'] === 'DUPLICATE_SETUP_USE' && $r['duplicate'] === $evidence && !isset($r['subscription']));
+
 // --- G: the not-found window -----------------------------------------------------------------------------
 
 $v = client(new Api(['tron:/v1/payments/verify' => [200, ['valid' => false, 'code' => 'PAYMENT_NOT_FOUND', 'status' => 'none', 'window' => 'not_started', 'start_by' => 1765900000]]]))->verifyPayment($tintent, '');

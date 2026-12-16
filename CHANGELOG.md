@@ -87,6 +87,12 @@
 - **The not-found window (G).** A Tron `PAYMENT_NOT_FOUND` carries `window`, `start_by`, `expires_at`,
   `watch_until`, `received_units` (returned as sent).
 
+- **Senior round 2 (core c1f0460).** Base: one wallet per setup - `finalizeSubscription()` by another wallet throws
+  `SETUP_ALREADY_USED`, reason `SETUP_USED_BY_OTHER_WALLET` (the same wallet is answered again). Tron: the
+  `duplicate` evidence block (`original_tx_id`, `duplicate_tx_id`, `merchant_received`, `refund_to`, `charges`,
+  `evidence`) passed through, and returned by `handleSubscriptionCreated()` with DUPLICATE_SETUP_USE. The Tron
+  reservation `release: true` is the hosted page's own call: documented, not wrapped.
+
 ### Upgrade notes (Base merchants)
 
 - Base answers are returned exactly as before: no key is added to a Base array. Only `ChargeResult` gains

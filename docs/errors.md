@@ -174,8 +174,9 @@ buyer to subscribe again. Tron refunds: `REFUND_PAYER_UNSUPPORTED` (the payer is
 `REFUND_RECORDED_ELSEWHERE` (that refund transfer is already counted for another payment).
 `REFUND_IN_PROGRESS` (action `WAIT`, both networks): the payment has an open refund for another amount - show
 `P2FluxClient::refundInProgress($e)`, never prepare a second one. `SETUP_ALREADY_USED` (action `INVALID_REQUEST`):
-a direct Tron setup makes one subscription only; `raw['reason']` `SETUP_RESERVED` (`retry_after`),
-`FIRST_PAYMENT_SEEN`, `RESERVATION_LAPSED`, or none (used) - read it with `subscriptionBySetup()`. `EXCHANGE_NOT_SELLER`
+a direct setup makes one subscription only. Base: `raw['reason']` `SETUP_USED_BY_OTHER_WALLET` (another wallet signed
+it first: make a new setup; the same wallet is answered again, never refused). Tron: `raw['reason']` `SETUP_RESERVED`
+(`retry_after`), `FIRST_PAYMENT_SEEN`, `RESERVATION_LAPSED`, or none (used) - read it with `subscriptionBySetup()`. `EXCHANGE_NOT_SELLER`
 means the call needs this client's merchant token for the receiving wallet. A Tron code this client does not know
 keeps the `action` the Tron API sent with it.
 

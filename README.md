@@ -455,14 +455,20 @@ throws `REFUND_IN_PROGRESS` (action `WAIT`): show `P2FluxClient::refundInProgres
 the refund page reserved it), never retry blindly. Keep one refund per payment in your own records too: a transfer
 sent outside P2Flux cannot be stopped.
 
-**A direct Tron setup makes one subscription.** Finalizing a used setup answers `SETUP_ALREADY_USED`.
+**A direct setup makes one subscription (Base and Tron).** On Base the first wallet that signs takes the setup
+(the same wallet again gets the same subscription); another wallet gets `SETUP_ALREADY_USED`, `raw['reason']`
+`SETUP_USED_BY_OTHER_WALLET`: make a new setup, never a second charge for a paid order. On Tron a used setup
+answers `SETUP_ALREADY_USED` with the reasons in [Errors](docs/errors.md); a refused or failed signup on the hosted
+page releases its hold (the page's own `release: true` call: nothing for your server). On Tron only,
 `subscriptionBySetup($setup)` tells a cron what became of a setup (`subscribed` only when period 0 is paid and
 confirmed; never the capability); `redeliverSubscriptionCreated($setup)` sends the same `subscription.created`
 again (merchant token). If a buyer still pays a lapsed registration, that second subscription is named
 `duplicate_of` the first: `handleSubscriptionCreated()` answers it `confirmed => false`, reason
 `DUPLICATE_SETUP_USE` (no capability), and `charge()` refuses it (`STOP_SUBSCRIPTION`, `$c->duplicateOf`). Refund
-its first payment; never activate it. For that manual refund read `subscriptionBySetup($setup)`: the original's
-`first_charge`, and the duplicate's `duplicates[].first_charge` (`tx_id`, and `net` = what you received). Tron
+its first payment; never activate it. For that manual refund read its `duplicate` evidence (on the event,
+`subscriptionRegistered()` and `subscriptionBySetup($setup)['duplicates'][]`): `original_tx_id`, `duplicate_tx_id`,
+`merchant_received` (net, what you received), `refund_to`; `evidence` 'incomplete' means a null field is not known
+here - find the payer's period-0 transfer in your wallet's history. Keep that record as your refund evidence. Tron
 has no API refund for subscription payments (Base has `subscription` + `period_index`): send it from your Tron wallet.
 
 ```php
