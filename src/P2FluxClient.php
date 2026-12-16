@@ -2098,7 +2098,8 @@ final class P2FluxClient
 
     /**
      * Link payments the Tron way (`tx_id`, `paid_units`, `paid_at`) also get Base's `tx_hash`, `amount_units` and
-     * `timestamp`, only where those are missing. A Base payment's `tx_id` is already its 0x hash.
+     * `timestamp`, only where those are missing. A Base payment's `tx_id` is already its 0x hash. A Base link's Tron
+     * payment (`network` 'tron', only `tx_hash`) gets `tx_id`, the Tron id without 0x (live Nile run 16 Dec 2026).
      *
      * @param array<string, mixed> $body
      * @return array<string, mixed>
@@ -2107,6 +2108,7 @@ final class P2FluxClient
     {
         $fill = static fn (mixed $p): mixed => !is_array($p) ? $p : $p
             + (is_string($p['tx_id'] ?? null) ? ['tx_hash' => '0x' . self::bareTx($p['tx_id'])] : [])
+            + (($p['network'] ?? null) === 'tron' && is_string($p['tx_hash'] ?? null) ? ['tx_id' => self::bareTx($p['tx_hash'])] : [])
             + (isset($p['paid_units']) ? ['amount_units' => $p['paid_units']] : [])
             + (isset($p['paid_at']) ? ['timestamp' => $p['paid_at']] : []);
         if (isset($body['payment'])) {

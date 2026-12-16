@@ -520,7 +520,7 @@ $api = new Api(['base:/v1/links/status' => [200, ['kind' => 'reusable', 'id' => 
     ['network' => 'tron', 'tx_hash' => $legTx, 'block_number' => '', 'reference' => $legRef, 'amount_units' => '2000000', 'timestamp' => 4],
 ]]]]);
 $st = client($api)->paymentLinkStatus(['manage' => $baseManage]);
-check('dual Base link status: legs as Base sends them, untouched', $st['payments'][1] === ['network' => 'tron', 'tx_hash' => $legTx, 'block_number' => '', 'reference' => $legRef, 'amount_units' => '2000000', 'timestamp' => 4] && !isset($st['payments'][0]['network']), json_encode($st));
+check('dual Base link status: legs as Base sends them, the Tron leg plus its bare tx_id', $st['payments'][1] === ['network' => 'tron', 'tx_hash' => $legTx, 'block_number' => '', 'reference' => $legRef, 'amount_units' => '2000000', 'timestamp' => 4, 'tx_id' => substr($legTx, 2)] && !isset($st['payments'][0]['network']) && !isset($st['payments'][0]['tx_id']), json_encode($st));
 
 // Tron link subscription events, with the Tron link status (link-routes.ts subscriber()).
 $subId = '0x' . str_repeat('ab', 32);
