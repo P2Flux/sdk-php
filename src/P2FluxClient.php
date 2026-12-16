@@ -1772,7 +1772,8 @@ final class P2FluxClient
         }
         /* A second subscription of one direct Tron setup (H): signed by P2Flux, so `duplicate_of` is the API's word (no
          * status call needed). Not confirmed - no capability handed over, nothing to activate - but named, so its first
-         * payment gets refunded. */
+         * payment gets refunded: its transactions and amounts are in subscriptionBySetup($setup) - the original's
+         * `first_charge`, the duplicate's `duplicates[].first_charge` (`net` = what was received). */
         if (is_string($data['duplicate_of'] ?? null)) {
             return $no('DUPLICATE_SETUP_USE') + [
                 'subscription_id' => strtolower($data['subscription_id']),
