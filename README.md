@@ -425,8 +425,49 @@ returns the exact `transfer` to sign (it needs a merchant token for the receivin
 checks it. Still settling comes back exactly as on Base (`error` / `code` `REFUND_CONFIRMING`, `action` `WAIT`),
 so an existing `($v['error'] ?? $v['code'] ?? '') === 'REFUND_CONFIRMING'` check keeps working. It means wait and ask again about the same transaction. A payment through a Tron link
 is refunded with `['manage' => ..., 'tx_hash' => ...]` instead of the intent; `tx_hash` takes the Tron id with or
-without `0x`. A dual (Base) order that the buyer paid on Tron cannot be refunded through the API yet: that is
-coming, pending a backend change. Until then, send it from your Tron wallet yourself.
+without `0x`.
+
+**Dual orders: one payment, duplicates refunded.** A `tron_recipient` order is paid once. If the buyer pays it on
+both networks (or twice), `verifyPayment()` / `recoverPayment()` answer the order's ONE payment with its
+`refund_reference`, and every other final payment in `duplicates` (each with its own `refund_reference`;
+`duplicates_incomplete` means the other network could not be read just now - ask again). A duplicate is never a
+second sale: never fulfil, never activate, never extend for it; record it once, apart from sales, as a refund due.
+Refund any one payment by its reference - a dual (Base) order's Tron payment too, through the Base API, with a
+client whose `merchantToken` is the Tron wallet's:
+
+```php
+$v = $p2flux->verifyPayment($both['intent'], $txHash);
+foreach ($v['duplicates'] ?? [] as $d) { recordRefundDue($d['refund_reference'] ?? null, $d['amount_units']); }
+$r = $tron->prepareRefund(['intent' => $both['intent'], 'refund_reference' => 'tron:' . str_repeat('ab', 32)], '25000000');
+// Send $r['transfer'] from the Tron wallet (or open $r['checkout_url']), then verify by the same reference:
+$ok = $tron->verifyRefund(['intent' => $both['intent'], 'refund_reference' => 'tron:' . str_repeat('ab', 32)], '25000000', str_repeat('cd', 32));
+```
+
+`'notify_duplicates' => true` on `createPayment()` / `createPaymentLink()` (with `notify_url`) also sends
+`payment.duplicate` for each duplicate; `handleNotification()` answers it `confirmed => false`, reason
+`DUPLICATE_PAYMENT`, with `duplicate` once the API lists it. Without the option no such event is sent.
+
+**One open refund per payment.** Preparing again with the same amount answers the same refund token; another amount
+throws `REFUND_IN_PROGRESS` (action `WAIT`): show `P2FluxClient::refundInProgress($e)` (amount, expiry, whether
+the refund page reserved it), never retry blindly. Keep one refund per payment in your own records too: a transfer
+sent outside P2Flux cannot be stopped.
+
+**A direct Tron setup makes one subscription.** Finalizing a used setup answers `SETUP_ALREADY_USED`.
+`subscriptionBySetup($setup)` tells a cron what became of a setup (`subscribed` only when period 0 is paid and
+confirmed; never the capability); `redeliverSubscriptionCreated($setup)` sends the same `subscription.created`
+again (merchant token). If a buyer still pays a lapsed registration, that second subscription is named
+`duplicate_of` the first: `handleSubscriptionCreated()` answers it `confirmed => false`, reason
+`DUPLICATE_SETUP_USE` (no capability), and `charge()` refuses it (`STOP_SUBSCRIPTION`, `$c->duplicateOf`). Refund
+its first payment; never activate it.
+
+```php
+$outcome = $p2flux->subscriptionBySetup($setup['setup_token']);
+if ($outcome['subscribed'] && !isset($outcome['duplicate_of'])) { $tron->redeliverSubscriptionCreated($setup['setup_token']); }
+```
+
+A Tron payment not found yet names its real window: `window` (`not_started` with `start_by`, or `open` / `closed`
+with `expires_at`, `watch_until` and `received_units`). A closed window is not "never paid": a late payment is
+found until `watch_until`.
 
 **Webhooks** from both APIs are signed with the same key, so `verifyWebhook()` needs no change. Tron events carry
 `network` 'tron' and `tx_id`; `P2FluxClient::normalizeWebhookEvent($event)` gives one shape for both (`type`,
@@ -437,7 +478,8 @@ coming, pending a backend change. Until then, send it from your Tron wallet your
 | `payment.paid` for an intent (Tron or Base) | `handleNotification($event, ['reference' => ...])`, verified by the transaction |
 | `payment.paid` for a Tron link | `handleNotification($event, ['link_id' => ...])`: the link id inside the intent, trusted after the Tron verify |
 | `payment.paid` for a link paid on its OTHER network (no `intent` in the event) | `handleNotification($event, ['link_id' => ..., 'manage' => ...])`: an invoice is confirmed from its manage view; anything else answers `NEEDS_LINK_STATUS` (answer 2xx, reconcile with `paymentLinkStatus()`) |
-| `subscription.created` | `handleSubscriptionCreated()` |
+| `payment.duplicate` (opt-in `notify_duplicates`) | `handleNotification($event, ['reference' => ...])`: never confirmed, reason `DUPLICATE_PAYMENT` - a refund due, never a sale |
+| `subscription.created` | `handleSubscriptionCreated()` (with `duplicate_of`: not confirmed, `DUPLICATE_SETUP_USE`) |
 | `subscription.charged` / `.updated` / `.held` of a link | `handleNotification($event, ['link_id' => ..., 'manage' => ...])` (`.held`: `held_reason`, e.g. `NETWORK_FEE_HIGH`) |
 | `subscription.charged` of a direct Tron subscription (period 0, no `link_id`) | `UNKNOWN_EVENT`: answer 2xx; use `status()` |
 

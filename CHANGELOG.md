@@ -63,6 +63,30 @@
 - `tronPost($path)` takes an API path only (`/v1/...`, lowercase letters, digits, `_`, `-`): anything with a host,
   `..`, `//` or a query throws `InvalidArgumentException`.
 
+### Added: backend items A-H (dual orders, duplicates, one open refund, setups used once)
+
+- **Duplicates of a dual order (B).** Verify and recover answers of a `tron_recipient` order carry
+  `refund_reference`, `duplicates` (every other final payment, each with its own `refund_reference`) and
+  `duplicates_incomplete`, returned as the API sends them. Documented; absent for Base-only orders.
+- **`payment.duplicate` (B/E).** `notify_duplicates` passes through `createPayment()` / `createPaymentLink()`.
+  `handleNotification()` answers the event as NOT a payment, never `confirmed`: reason `DUPLICATE_PAYMENT`, with
+  `duplicate` once recover lists that same transaction (else `NOT_FOUND`; an incomplete list throws
+  `RETRY_LATER`). A link's duplicate is a hint with `detail`.
+- **Refund by reference (A).** `prepareRefund()` / `verifyRefund()` take `['intent' => ..., 'refund_reference' => ...]`:
+  a Base intent passes it through (a bare Tron refund id gets the `0x` Base needs); a Tron intent sends its `tron:`
+  reference as `tx_id`, and a `base:` one is refused locally (`BASE_ONLY_OPTION`).
+- **One open refund (F).** `ACTIONS` knows `REFUND_IN_PROGRESS` (`WAIT`); `P2FluxClient::refundInProgress($e)` reads
+  the open refund (`reason`, `refund_amount_units`, `expires_at`, `reserved`, `reconcile_after`, `refund_tx_id`).
+  `/v1/refunds/reserve` is the hosted refund page's own call: not wrapped.
+- **Final link payments (C).** Link payments keep `final`; `payment.paid` events that now carry the other network's
+  `intent` are verified as intents.
+- **A direct Tron setup is used once (D/H).** `subscriptionBySetup($setup)` and `redeliverSubscriptionCreated($setup)`.
+  `ACTIONS` knows `SETUP_ALREADY_USED` (`INVALID_REQUEST`). `handleSubscriptionCreated()` answers an event with
+  `duplicate_of` as `confirmed => false`, reason `DUPLICATE_SETUP_USE`, with `duplicate_of` and no capability.
+  `ChargeResult` gains `reason` and `duplicateOf`.
+- **The not-found window (G).** A Tron `PAYMENT_NOT_FOUND` carries `window`, `start_by`, `expires_at`,
+  `watch_until`, `received_units` (returned as sent).
+
 ### Upgrade notes (Base merchants)
 
 - Base answers are returned exactly as before: no key is added to a Base array. Only `ChargeResult` gains

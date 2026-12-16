@@ -633,6 +633,8 @@ $rows = [
     'charge' => fn (P2FluxClient $c) => $c->charge($cap),
     'subscriptionRegistered' => fn (P2FluxClient $c) => $c->subscriptionRegistered(['subscription_id' => '0x' . str_repeat('cd', 32), 'network' => 'tron']),
     'tronPost' => fn (P2FluxClient $c) => $c->tronPost('/v1/subscriptions/finalize', ['setup' => $setup]),
+    'subscriptionBySetup' => fn (P2FluxClient $c) => $c->subscriptionBySetup($setup),
+    'redeliverSubscriptionCreated' => fn (P2FluxClient $c) => $c->redeliverSubscriptionCreated($setup),
     'createPaymentLink' => fn (P2FluxClient $c) => $c->createPaymentLink(['kind' => 'once', 'recipient' => TRON, 'amount' => '5']),
     'openPaymentLink' => fn (P2FluxClient $c) => $c->openPaymentLink($link, TRON),
     'subscribePaymentLink' => fn (P2FluxClient $c) => $c->subscribePaymentLink($link, $cap),
@@ -657,7 +659,7 @@ $rows = [
     'paywallVerify' => fn (P2FluxClient $c) => $c->paywallVerify(TRON, '0.01', 'header'),
 ];
 // No token or address to route: local helpers, and Base-only reads that take none.
-$none = ['__construct', 'merchantTokenMessage', 'tronMerchantTokenMessage', 'exchangeOptInMessage', 'checkMerchantRef', 'normalizeWebhookEvent', 'verifyWebhook', 'checkoutLink', 'rates', 'prepareAllowanceRevocation'];
+$none = ['__construct', 'merchantTokenMessage', 'tronMerchantTokenMessage', 'exchangeOptInMessage', 'checkMerchantRef', 'refundInProgress', 'normalizeWebhookEvent', 'verifyWebhook', 'checkoutLink', 'rates', 'prepareAllowanceRevocation'];
 $public = array_map(static fn (ReflectionMethod $m): string => $m->getName(), (new ReflectionClass(P2FluxClient::class))->getMethods(ReflectionMethod::IS_PUBLIC));
 $missing = array_values(array_diff($public, $none, array_keys($rows)));
 check('every public client method has a row here (a new one needs one)', $missing === [] && array_diff(array_keys($rows), $public) === [], implode(', ', $missing));

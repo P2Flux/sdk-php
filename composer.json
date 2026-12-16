@@ -43,6 +43,7 @@
       "@test:checkout-link",
       "@test:paywall",
       "@test:tron",
+      "@test:tron-ah",
       "@test:compat",
       "@test:examples",
       "@test:complete-flow",
@@ -57,6 +58,7 @@
     "test:docs": "php tests/docs.php",
     "test:paywall": "php tests/paywall.php",
     "test:tron": "php tests/tron.php",
+    "test:tron-ah": "php tests/tron-ah.php",
     "test:compat": "php tests/compat.php"
   },
   "config": {

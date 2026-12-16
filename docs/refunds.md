@@ -8,8 +8,9 @@ derives who and how much from the original settlement, and verifies the transfer
 never holds the money, charges no fee and returns none of its original commission.
 
 ```php
-// 0. Enforce one-refund-per-payment BEFORE preparing: P2Flux keeps no refund history, so preparing
-//    twice happily prepares two valid refunds. Reserve the order row atomically first.
+// 0. Enforce one-refund-per-payment BEFORE preparing. The API keeps one OPEN refund per payment (the same
+//    amount answers the same token, another throws REFUND_IN_PROGRESS - see P2FluxClient::refundInProgress()),
+//    but it cannot stop a transfer sent outside P2Flux. Reserve the order row atomically first.
 
 // 1. Prepare. Amounts here are micro-USDC integer strings: 2.50 USDC is "2500000".
 $prep = $p2flux->prepareRefund(['intent' => $intent, 'tx_hash' => $settlementHash], '2500000');
