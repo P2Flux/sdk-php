@@ -63,6 +63,13 @@ that reads as a web or e-mail address (so no letter right after a full stop) and
 look-alike characters, and no mention of P2Flux. Do not put sensitive or unnecessary personal data in it:
 anyone with the link can read it.
 
+**Both coins on a subscription link.** `createPaymentLink(['kind' => 'subscription', 'recipient' => '0x...',
+'tron_recipient' => 'T...', 'dual' => true, ...])`: one link, the buyer's wallet picks USDC on Base or USDT on Tron.
+`'single' => true` instead of `dual` makes it a link for one subscriber in total (a billing panel's own service).
+Without `dual` or `single`, `tron_recipient` on a subscription link changes nothing (an older integration keeps its
+link). The manage token lists, stops and collects the Tron subscribers too (`network` `tron`); "collect now" for a
+Tron subscriber refuses `merchant_ref` (`MERCHANT_REF_NOT_ON_TRON`).
+
 ## Errors
 
 `INVALID_LINK`, `LINK_EXPIRED`, `LINK_UNAVAILABLE`, `ALREADY_SUBSCRIBED` - see [Errors](errors.md).

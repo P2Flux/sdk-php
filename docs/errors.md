@@ -182,6 +182,20 @@ it first: make a new setup; the same wallet is answered again, never refused). T
 means the call needs this client's merchant token for the receiving wallet. A Tron code this client does not know
 keeps the `action` the Tron API sent with it.
 
+### Dual subscriptions (USDC on Base or USDT on Tron, one setup)
+
+Every code below comes with `raw['reason']`; the `status` and `action` are existing ones, so a client that does not
+know the reason still does the right thing. `INVALID_REQUEST` with `reason` `DUAL_SUBSCRIPTIONS_OFF`: this API has
+dual subscriptions switched off - create the same setup or link without `tron_recipient` (USDC on Base only, exactly
+as before). `NO_SECOND_WALLET`: `dual`/`single` without `tron_recipient`. `TRON_SIDE_REFUSED`: the terms are not valid
+on Tron (at least 1 USDT). `SETUP_ALREADY_USED` with `reason` `SETUP_LOCKED_TO_OTHER_NETWORK` (and `raw['network']`): the
+buyer's wallet already signed this setup on the other network - one setup is one subscription; read it with
+`subscriptionBySetup()`. `reason` `SETUP_LOCK_UNREADABLE`: P2Flux cannot read the setup's network lock and refuses both
+networks (fails closed) - make a new setup. `INVALID_REQUEST` with `reason` `MERCHANT_REF_NOT_ON_TRON`: "collect now"
+with `merchant_ref` for a Tron subscriber of a dual link - collect it without `merchant_ref`. `RPC_ERROR` with `reason`
+`TRON_SIDE_UNAVAILABLE` (action `RETRY_LATER`): a dual link's status while the Tron side cannot be read - ask again;
+a partial list is never returned.
+
 Refused before any request, with `INVALID_REQUEST`:
 
 - `TRON_NOT_CONFIGURED`: a Tron token or `T...` address was used with an `apiUrl` that has no known Tron API.

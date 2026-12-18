@@ -63,6 +63,18 @@ signs takes it; the same wallet asking again gets the same subscription (safe to
 never a second charge for an order that is already paid. Subscription links are not affected (each buyer gets
 their own setup), and setups made before this change finalize as before.
 
+**Both coins, one Subscribe button (dual setup).** A shop with a USDC wallet on Base and a USDT wallet on Tron passes
+both: `createSubscription(['recipient' => '0x...', 'tron_recipient' => 'T...', ...])`. It is ONE setup and ONE checkout
+link: the buyer's wallet decides the network (an EVM wallet subscribes in USDC on Base, TronLink alone in USDT on Tron,
+both wallets: Base by default with TronLink in the wallet list), at the same price; renewals stay on that network. There
+is never a coin choice to build. The setup makes one subscription: once a wallet has signed on one network, the other
+network is refused (`SETUP_ALREADY_USED`, `reason` `SETUP_LOCKED_TO_OTHER_NETWORK`). `subscription.created` names the
+network (`network` `base` or `tron`, `dual` true); a Tron signup also carries `setup_salt` (this setup's Base `salt`) and
+its first period is already paid. Pass the same `salt` and `tron_recipient` to `handleSubscriptionCreated()`: it
+confirms either signup. Charge renewals with `charge()` exactly as for any other subscription - the reference says
+which network. An API with dual subscriptions off answers `INVALID_REQUEST`, `reason` `DUAL_SUBSCRIPTIONS_OFF`: create
+the setup again without `tron_recipient` (USDC on Base, as before). Shops with one wallet change nothing.
+
 ### The first charge and the checkout handoff
 
 After `p2flux.subscription.created`, the popup is still open, telling the buyer the seller is

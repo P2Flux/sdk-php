@@ -1758,7 +1758,7 @@ final class P2FluxClient
      * TERMS_MISMATCH, UNKNOWN_EVENT and MALFORMED; answer 4xx/5xx for WEBHOOK_SIGNATURE_INVALID / WEBHOOK_TOO_OLD.
      * Throws P2FluxException when the API cannot be asked right now: answer 5xx, P2Flux sends it again.
      *
-     * @param array{salt: string, recipient?: string, amount_units?: string, period?: int, keys?: array<string, string>, tolerance_sec?: int} $expect
+     * @param array{salt: string, recipient?: string, tron_recipient?: string, amount_units?: string, period?: int, keys?: array<string, string>, tolerance_sec?: int} $expect
      * @return array{confirmed: bool, event_id: string, type: string, reason?: string, dedupe_key?: string, subscription?: string, subscription_id?: string, payer?: string, allowance?: string, allowance_ready?: bool, merchant_ref?: string}
      */
     public function handleSubscriptionCreated(string $rawBody, string $signature, array $expect): array
