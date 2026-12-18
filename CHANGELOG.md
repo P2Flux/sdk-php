@@ -9,8 +9,9 @@
   the hosted checkout decides the network; renewals stay on it. `handleSubscriptionCreated` confirms the Tron signup
   of such a setup with the Base salt you stored (its Tron salt is derived from it) and checks `tron_recipient`. Without the
   option nothing changes.
-- **Dual subscription links.** `createPaymentLink` sends `single` (one subscriber in total) beside
-  `tron_recipient` on a `subscription` link; the link's manage token covers its Tron subscribers too.
+- **Dual subscription links.** `createPaymentLink` sends `dual` (opt-in: the buyer's wallet picks the network) or
+  `single` (implies `dual`, one subscriber in total) beside `tron_recipient` on a `subscription` link; the link's manage
+  token covers its Tron subscribers too. Without either, `tron_recipient` on a subscription link changes nothing.
 
 ## 0.17.0 - 2026-12-18
 
