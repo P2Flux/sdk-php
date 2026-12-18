@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **One subscription setup for USDC on Base and USDT on Tron (P2F-DUAL-SUB-001).** `createSubscription` takes
+  `tron_recipient` (your Tron wallet) with a `0x` recipient, where the API has dual subscriptions on. The buyer's wallet in
+  the hosted checkout decides the network; renewals stay on it. `handleSubscriptionCreated` confirms the Tron signup
+  of such a setup with the Base salt you stored (its Tron salt is derived from it) and checks `tron_recipient`. Without the
+  option nothing changes.
+
 ## 0.17.0 - 2026-12-18
 
 ### Added

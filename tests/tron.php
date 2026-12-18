@@ -13,8 +13,10 @@ declare(strict_types=1);
 require __DIR__ . '/../src/P2FluxException.php';
 require __DIR__ . '/../src/ChargeResult.php';
 require __DIR__ . '/../src/P2FluxClient.php';
+require_once __DIR__ . '/../src/Keccak.php';
 
 use P2Flux\ChargeResult;
+use P2Flux\Keccak;
 use P2Flux\P2FluxClient;
 use P2Flux\P2FluxException;
 
@@ -337,6 +339,23 @@ $other = $created($capOf('0x' . str_repeat('11', 32)));
 check("somebody else's Tron setup: NOT_YOUR_SETUP, no API call", $client->handleSubscriptionCreated($other, $signed($other), ['salt' => $salt, 'keys' => $keys, 'now' => T])['reason'] === 'NOT_YOUR_SETUP' && count($api->calls) === 1);
 check('a Tron setup with other terms: TERMS_MISMATCH', $client->handleSubscriptionCreated($body, $signed($body), ['salt' => $salt, 'amount_units' => '1', 'keys' => $keys, 'now' => T])['reason'] === 'TERMS_MISMATCH');
 check('the hex salt in any case matches', $client->handleSubscriptionCreated($body, $signed($body), ['salt' => '0x' . strtoupper(substr($salt, 2)), 'keys' => $keys, 'now' => T])['confirmed'] === true);
+// P2F-DUAL-SUB-001: the Tron signup of a dual Base setup is matched by the Base salt through its derived Tron salt.
+$baseSalt = '987654321987654321';
+$dualCap = $capOf(Keccak::hash256('p2flux.dual-sub.tron:' . $baseSalt));
+$dualBody = $created($dualCap);
+$api = new Api(['/v1/subscriptions/status' => [200, ['network' => 'tron', 'subscription_id' => '0xcd', 'recipient' => TRON]]]);
+$client = client($api);
+$r = $client->handleSubscriptionCreated($dualBody, $signed($dualBody), ['salt' => $baseSalt, 'recipient' => '0x' . str_repeat('ab', 20), 'tron_recipient' => TRON, 'amount_units' => '10000000', 'period' => 2592000, 'keys' => $keys, 'now' => T]);
+check('dual: a Tron signup is confirmed by the Base salt', $r['confirmed'] === true && ($r['network'] ?? '') === 'tron', json_encode($r));
+$forged = $created($capOf('0x' . str_repeat('22', 32)));
+check('dual: a Tron capability not derived from your Base salt is NOT_YOUR_SETUP, no API call', $client->handleSubscriptionCreated($forged, $signed($forged), ['salt' => $baseSalt, 'keys' => $keys, 'now' => T])['reason'] === 'NOT_YOUR_SETUP' && count($api->calls) === 1);
+check('dual: another Tron wallet is TERMS_MISMATCH', $client->handleSubscriptionCreated($dualBody, $signed($dualBody), ['salt' => $baseSalt, 'tron_recipient' => 'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8', 'keys' => $keys, 'now' => T])['reason'] === 'TERMS_MISMATCH');
+$e = thrown(fn () => client(new Api())->createSubscription(['recipient' => TRON, 'amount' => '10', 'period' => 2592000, 'tron_recipient' => TRON]));
+check('dual: tron_recipient with a Tron recipient is refused locally', $e?->raw['reason'] === 'BASE_ONLY_OPTION');
+$api = new Api(['/v1/subscriptions' => [200, ['setup_token' => 'p2setup2.k.x.y', 'salt' => '1', 'amount' => '10.000000', 'expires_at' => 1, 'tron_recipient' => TRON]]]);
+client($api)->createSubscription(['recipient' => '0x' . str_repeat('ab', 20), 'amount' => '10', 'period' => 2592000, 'tron_recipient' => TRON]);
+check('dual: tron_recipient goes to the Base API as given', ($api->calls[0]['payload']['tron_recipient'] ?? '') === TRON && !str_starts_with($api->calls[0]['url'], T_API), json_encode($api->calls));
+
 $api = new Api(['/v1/subscriptions/status' => [400, ['error' => 'INVALID_SUBSCRIPTION', 'action' => 'INVALID_REQUEST']]]);
 check('a capability the Tron API refuses is not confirmed', client($api)->handleSubscriptionCreated($body, $signed($body), ['salt' => $salt, 'keys' => $keys, 'now' => T])['reason'] === 'INVALID_SUBSCRIPTION');
 
