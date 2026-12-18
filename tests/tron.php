@@ -356,6 +356,12 @@ $api = new Api(['/v1/subscriptions' => [200, ['setup_token' => 'p2setup2.k.x.y',
 client($api)->createSubscription(['recipient' => '0x' . str_repeat('ab', 20), 'amount' => '10', 'period' => 2592000, 'tron_recipient' => TRON]);
 check('dual: tron_recipient goes to the Base API as given', ($api->calls[0]['payload']['tron_recipient'] ?? '') === TRON && !str_starts_with($api->calls[0]['url'], T_API), json_encode($api->calls));
 
+$e = thrown(fn () => client(new Api())->createPaymentLink(['kind' => 'subscription', 'recipient' => TRON, 'amount' => '10', 'period' => 2592000, 'single' => true]));
+check('dual link: single with a Tron recipient is refused locally', $e?->raw['reason'] === 'BASE_ONLY_OPTION');
+$api = new Api(['/v1/links' => [200, ['kind' => 'subscription', 'link' => 'p2l1.a.b.c', 'manage' => 'p2lm1.a.b.c', 'dual' => true, 'single' => true]]]);
+client($api)->createPaymentLink(['kind' => 'subscription', 'recipient' => '0x' . str_repeat('ab', 20), 'amount' => '10', 'period' => 2592000, 'tron_recipient' => TRON, 'single' => true]);
+check('dual link: tron_recipient and single go to the Base API', ($api->calls[0]['payload']['single'] ?? null) === true && ($api->calls[0]['payload']['tron_recipient'] ?? '') === TRON);
+
 $api = new Api(['/v1/subscriptions/status' => [400, ['error' => 'INVALID_SUBSCRIPTION', 'action' => 'INVALID_REQUEST']]]);
 check('a capability the Tron API refuses is not confirmed', client($api)->handleSubscriptionCreated($body, $signed($body), ['salt' => $salt, 'keys' => $keys, 'now' => T])['reason'] === 'INVALID_SUBSCRIPTION');
 
