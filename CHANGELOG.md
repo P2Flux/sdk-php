@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.17.0 planned)
+## 0.17.0 - RELEASE-DAY
 
 ### Added
 
@@ -92,6 +92,13 @@
   `duplicate` evidence block (`original_tx_id`, `duplicate_tx_id`, `merchant_received`, `refund_to`, `charges`,
   `evidence`) passed through, and returned by `handleSubscriptionCreated()` with DUPLICATE_SETUP_USE. The Tron
   reservation `release: true` is the hosted page's own call: documented, not wrapped.
+- **Senior rounds 4 and 5 (core ade0738).** `ACTIONS['PAYMENT_FEE_PENDING']` is `WAIT` (verify of a coin change
+  delivery whose P2Flux fee is not paid: `reason` `COIN_CHANGE_FEE_NOT_PAID`, `status` `possible`; the money moved,
+  never ask the buyer to pay again). `handleNotification()` treats it as not final (throws, so the event comes again).
+  `duplicates[]` of verify/recover carry `refunded_units` and `refund_state` (`not_refunded` / `partially_refunded` /
+  `refunded`) as the API sends them; `paymentLinkStatus()` manage view lists `duplicates` (Tron ids filled like
+  `payments`) with `refund_needed` false once refunded in full. A Tron payment's `block_number` is "0": order by
+  `timestamp` / the Tron `payment.paid` event's `paid_at`. All additive.
 
 ### Upgrade notes (Base merchants)
 

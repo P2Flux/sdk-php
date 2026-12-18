@@ -241,5 +241,23 @@ $v = client($closed)->verifyPayment($tintent, '');
 $r = client($closed)->recoverPayment($tintent);
 check('G: closed: expires_at, watch_until, received_units on verify and recover', $v['window'] === 'closed' && $v['watch_until'] === 20 && $v['received_units'] === '4000000' && $r['found'] === false && $r['expires_at'] === 10 && $r['order_status'] === 'underpaid');
 
+// --- Rounds 4/5: PAYMENT_FEE_PENDING, duplicate refund state, Tron payment.paid paid_at -------------------------
+
+$fee = ['valid' => false, 'code' => 'PAYMENT_FEE_PENDING', 'action' => 'WAIT', 'reason' => 'COIN_CHANGE_FEE_NOT_PAID', 'status' => 'possible', 'tx_hash' => BASE_TX];
+$v = client(new Api(['/v1/payments/verify' => [200, $fee]]))->verifyPayment('p2f1.x', BASE_TX);
+check('R4: PAYMENT_FEE_PENDING returned as sent; the SDK maps it to WAIT', $v === $fee && P2FluxClient::ACTIONS['PAYMENT_FEE_PENDING'] === 'WAIT');
+$e = thrown(fn () => client(new Api(['/v1/payments/verify' => [200, $fee]]))->handleNotification(['id' => 'p1', 'type' => 'payment.paid', 'data' => ['intent' => $intent, 'reference' => REF, 'tx_hash' => BASE_TX]], ['reference' => REF]));
+check('R4: a payment.paid whose verify says PAYMENT_FEE_PENDING is never confirmed (thrown WAIT, asked again)', $e instanceof P2FluxException && $e->status === 'PAYMENT_FEE_PENDING' && $e->action === 'WAIT');
+$refunded = ['valid' => true, 'tx_hash' => BASE_TX, 'duplicates' => [$dup + ['refunded_units' => '10000000', 'refund_state' => 'refunded']]];
+$v = client(new Api(['/v1/payments/verify' => [200, $refunded]]))->verifyPayment('p2f1.x', BASE_TX);
+check('R5 N5: duplicates keep refunded_units / refund_state', $v['duplicates'][0]['refund_state'] === 'refunded' && $v['duplicates'][0]['refunded_units'] === '10000000');
+$linkBase = ['kind' => 'once', 'state' => 'open', 'paid' => true];
+$leg = ['network' => 'tron', 'tx_hash' => '0x' . TXID, 'block_number' => '0', 'reference' => REF, 'amount_units' => '10000000', 'timestamp' => 5, 'final' => true];
+$s = client(new Api(['/v1/links/status' => [200, $linkBase + ['duplicates' => [$leg + ['refund_needed' => false, 'refunded_units' => '10000000', 'refund_state' => 'refunded'], $leg + ['refund_needed' => true]]]]]))->paymentLinkStatus(['manage' => 'p2lm.x']);
+check('R5 N5: link manage view duplicates: refund_needed false once refunded, tx_id filled', $s['duplicates'][0]['refund_needed'] === false && $s['duplicates'][0]['refund_state'] === 'refunded' && $s['duplicates'][0]['tx_id'] === TXID && $s['duplicates'][1]['refund_needed'] === true);
+check('R5: a link view without duplicates is unchanged', client(new Api(['/v1/links/status' => [200, $linkBase]]))->paymentLinkStatus(['manage' => 'p2lm.x']) === $linkBase);
+$n = P2FluxClient::normalizeWebhookEvent(['id' => 'p2', 'type' => 'payment.paid', 'data' => ['network' => 'tron', 'tx_id' => TXID, 'block_number' => '0', 'paid_at' => 1765800000]]);
+check('R5 N2: Tron payment.paid keeps paid_at and block_number "0"', $n['paid_at'] === 1765800000 && $n['block_number'] === '0');
+
 echo $failures === 0 ? "\ntron-ah: all checks passed\n" : "\ntron-ah: {$failures} FAILED\n";
 exit($failures === 0 ? 0 : 1);

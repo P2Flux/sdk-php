@@ -176,7 +176,9 @@ buyer to subscribe again. Tron refunds: `REFUND_PAYER_UNSUPPORTED` (the payer is
 `P2FluxClient::refundInProgress($e)`, never prepare a second one. `SETUP_ALREADY_USED` (action `INVALID_REQUEST`):
 a direct setup makes one subscription only. Base: `raw['reason']` `SETUP_USED_BY_OTHER_WALLET` (another wallet signed
 it first: make a new setup; the same wallet is answered again, never refused). Tron: `raw['reason']` `SETUP_RESERVED`
-(`retry_after`), `FIRST_PAYMENT_SEEN`, `RESERVATION_LAPSED`, or none (used) - read it with `subscriptionBySetup()`. `EXCHANGE_NOT_SELLER`
+(`retry_after`), `FIRST_PAYMENT_SEEN`, `RESERVATION_LAPSED`, or none (used) - read it with `subscriptionBySetup()`.
+`PAYMENT_FEE_PENDING` (action `WAIT`, from `verifyPayment()`): a coin change delivery whose P2Flux fee is not paid
+(`reason` `COIN_CHANGE_FEE_NOT_PAID`, `status` `possible`) - the money moved, never ask the buyer to pay again. `EXCHANGE_NOT_SELLER`
 means the call needs this client's merchant token for the receiving wallet. A Tron code this client does not know
 keeps the `action` the Tron API sent with it.
 
@@ -201,7 +203,7 @@ Straight from the `ACTIONS` map in `P2FluxClient` — the complete list this cli
 | `action` | Codes |
 |---|---|
 | `SUCCESS` | `CHARGED`, `ALREADY_CHARGED` |
-| `WAIT` | `CONFIRMING`, `PAYMENT_CONFIRMING`, `REFUND_CONFIRMING`, `SPONSORSHIP_CONFIRMING`, `REFUND_IN_PROGRESS` |
+| `WAIT` | `CONFIRMING`, `PAYMENT_CONFIRMING`, `REFUND_CONFIRMING`, `SPONSORSHIP_CONFIRMING`, `REFUND_IN_PROGRESS`, `PAYMENT_FEE_PENDING` |
 | `RETRY_LATER` | `PAYMENT_NOT_FOUND`, `PAYMENT_RECOVERY_INCONSISTENT`, `RECOVERY_UNAVAILABLE`, `NOT_DUE`, `RPC_ERROR`, `RELAYER_ERROR`, `TRANSACTION_REVERTED`, `INTERNAL_ERROR`, `NETWORK_ERROR`, `RATE_LIMITED`, `CONCURRENCY_LIMIT`, `GAS_TOO_HIGH`, `GAS_QUOTE_UNAVAILABLE`, `GAS_FEE_TOO_HIGH`, `RELAYER_TX_COST_TOO_HIGH`, `RELAYER_BUDGET_EXCEEDED`, `RELAYER_NOT_READY`, `RPC_BUSY`, `TRANSACTION_NOT_FOUND`, `PAYMENT_TOKEN_GAS_UNAVAILABLE`, `PAYMENT_TOKEN_GAS_LIMIT_EXCEEDED`, `SPONSORED_TRANSACTION_FAILED`, `SPONSORED_PERMIT_FAILED`, `NETWORK_FEE_HIGH`, `TOKEN_FEE_ENABLED` |
 | `CUSTOMER_ACTION_REQUIRED` | `INSUFFICIENT_BALANCE`, `INSUFFICIENT_ALLOWANCE`, `SIGNATURE_VALIDATION_TOO_EXPENSIVE`, `PAYMENT_TOKEN_GAS_QUOTE_EXPIRED`, `INSUFFICIENT_PAYMENT_TOKEN_FOR_GAS`, `NETWORK_FEE_ABOVE_SIGNED_MAX`, `PAYER_PERMISSIONS_CHANGED`, `PAYER_PERMISSIONS_UNSUPPORTED` |
 | `STOP_SUBSCRIPTION` | `PERMISSION_REVOKED`, `SUBSCRIPTION_EXPIRED`, `PAYER_SANCTIONED` |
