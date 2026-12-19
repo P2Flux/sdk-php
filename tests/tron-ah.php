@@ -196,6 +196,13 @@ foreach ([['EXCHANGE_NOT_SELLER', 'MERCHANT_TOKEN_REQUIRED', 403], ['PERMISSION_
     check("D: redeliver refused {$code}/{$reason}", $e instanceof P2FluxException && $e->status === $code && $e->raw['reason'] === $reason);
 }
 check('D: redeliver refuses a non-Tron setup', thrown(fn () => client(new Api())->redeliverSubscriptionCreated('p2setup1.x')) instanceof \InvalidArgumentException);
+$base = 'p2setup2.k1.' . rtrim(strtr(base64_encode(json_encode(['c' => 84532, 'tr' => 'T' . str_repeat('A', 33)])), '+/', '-_'), '=') . '.mac';
+$api = new Api(['tron:/v1/subscriptions/by-setup' => [200, ['network' => 'tron', 'setup_expires_at' => 1, 'subscribed' => false, 'state' => 'none']]]);
+$r = client($api)->subscriptionBySetup($base);
+check('Dual: subscriptionBySetup takes the Base setup token, sent to the Tron API', $api->calls[0]['url'] === 'https://api-test.p2flux.com/tron/v1/subscriptions/by-setup' && $api->calls[0]['payload'] === ['setup' => $base] && $r['state'] === 'none' && $r['network'] === 'tron');
+$api = new Api(['tron:/v1/subscriptions/redeliver' => [200, ['network' => 'tron', 'subscription_id' => SUB, 'event_id' => 'evt-2', 'queued' => true]]]);
+$r = client($api)->redeliverSubscriptionCreated($base);
+check('Dual: redeliverSubscriptionCreated takes the Base setup token, sent to the Tron API', $api->calls[0]['url'] === 'https://api-test.p2flux.com/tron/v1/subscriptions/redeliver' && $api->calls[0]['payload'] === ['setup' => $base] && $r['event_id'] === 'evt-2');
 
 $used = ['error' => 'SETUP_ALREADY_USED', 'action' => 'INVALID_REQUEST', 'reason' => 'SETUP_RESERVED', 'subscription_id' => SUB, 'state' => 'pending', 'retry_after' => 30];
 $e = thrown(fn () => client(new Api(['tron:/v1/subscriptions/finalize' => [409, $used]]))->tronPost('/v1/subscriptions/finalize', ['setup' => $setup]));

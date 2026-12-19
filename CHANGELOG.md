@@ -12,6 +12,8 @@
 - **Dual subscription links.** `createPaymentLink` sends `dual` (opt-in: the buyer's wallet picks the network) or
   `single` (implies `dual`, one subscriber in total) beside `tron_recipient` on a `subscription` link; the link's manage
   token covers its Tron subscribers too. Without either, `tron_recipient` on a subscription link changes nothing.
+- **Recovery of a dual setup with its Base token.** `subscriptionBySetup()` and `redeliverSubscriptionCreated()` also
+  take the Base setup token (`p2setup2.`) of a dual setup and ask the Tron API about its Tron subscription.
 
 ## 0.17.0 - 2026-12-18
 

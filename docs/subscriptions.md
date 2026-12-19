@@ -68,12 +68,15 @@ both: `createSubscription(['recipient' => '0x...', 'tron_recipient' => 'T...', .
 link: the buyer's wallet decides the network (an EVM wallet subscribes in USDC on Base, TronLink alone in USDT on Tron,
 both wallets: Base by default with TronLink in the wallet list), at the same price; renewals stay on that network. There
 is never a coin choice to build. The setup makes one subscription: once a wallet has signed on one network, the other
-network is refused (`SETUP_ALREADY_USED`, `reason` `SETUP_LOCKED_TO_OTHER_NETWORK`). `subscription.created` names the
-network (`network` `base` or `tron`, `dual` true); a Tron signup also carries `setup_salt` (this setup's Base `salt`) and
-its first period is already paid. Pass the same `salt` and `tron_recipient` to `handleSubscriptionCreated()`: it
+network is refused (`SETUP_ALREADY_USED`, `reason` `SETUP_LOCKED_TO_OTHER_NETWORK`). The raw `subscription.created`
+event differs per network: a Base signup sends the usual Base event (no `network`, no `dual` field); a Tron signup
+sends `network` `tron` and `setup_salt` (this setup's Base `salt`), and its first period is already paid. Branch on
+the `network` of what `handleSubscriptionCreated()` returns (`base` or `tron`), not on raw event fields. Pass the same `salt` and `tron_recipient` to `handleSubscriptionCreated()`: it
 confirms either signup. Charge renewals with `charge()` exactly as for any other subscription - the reference says
 which network. An API with dual subscriptions off answers `INVALID_REQUEST`, `reason` `DUAL_SUBSCRIPTIONS_OFF`: create
 the setup again without `tron_recipient` (USDC on Base, as before). Shops with one wallet change nothing.
+A missed Tron signup of a dual setup: `subscriptionBySetup()` and `redeliverSubscriptionCreated()` take the Base setup
+token itself (or its Tron token).
 
 ### The first charge and the checkout handoff
 
