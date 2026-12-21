@@ -37,7 +37,8 @@ check('keccak of abc', Keccak::hash256('abc') === '0x4e03657aea45a94fc7d47ba826c
 check('keccak at 135 bytes (one padding byte)', Keccak::hash256(str_repeat('a', 135)) === '0x34367dc248bbd832f4e3e69dfaac2f92638bd0bbd18f2912ba4ef454919cf446');
 check('keccak across the block boundary', Keccak::hash256(str_repeat('a', 200)) === '0x96ea54061def936c4be90b518992fdc6f12f535068a256229aca54267b4d084d');
 foreach (['paid' => 'Paid(bytes32,address,address,uint256,uint256)', 'sponsored_paid' => 'SponsoredPaid(bytes32,address,address,uint256,uint256,uint256,uint256)',
-    'subscription_charged' => 'SubscriptionCharged(bytes32,address,address,uint256,uint256,uint256,uint256,uint256)', 'transfer' => 'Transfer(address,address,uint256)'] as $k => $sig) {
+    'subscription_charged' => 'SubscriptionCharged(bytes32,address,address,uint256,uint256,uint256,uint256,uint256)', 'transfer' => 'Transfer(address,address,uint256)',
+    'payment_settled' => 'PaymentSettled(bytes32,bytes32,address,address,uint256,uint256,uint256,uint256,uint8)'] as $k => $sig) {
     check("topic {$k} is keccak({$sig})", Statement::TOPICS[$k] === Keccak::hash256($sig));
 }
 
@@ -100,6 +101,33 @@ array_push($LOGS,
     $transfer($addr('5'), $WALLET, 1, 46000000, $hash('8'), 1),
     $log($net['splitter'], [$T['paid'], $hash('3'), $topic($addr('e')), $topic($net['usdc'])], $data(2000000, 0), 46440400, '0x' . str_repeat('cd', 32), 4),
 );
+/* Contracts v2 beside v1 (same fixtures as the JS SDK's "statement v1 + v2" tests, at the real Sepolia v2
+ * addresses, above their deploy blocks): wallet W5 takes charges on Recurring v1 (2% + 0.10) and RecurringV2
+ * (1.5% + 0.05), PaymentsV2 payments (sponsored, and self-pay in the same tx as a v1 charge), refunds P7. */
+$W5 = '0x' . str_repeat('c5', 20);
+[$P6, $P7] = [$addr('6'), '0x' . str_repeat('d7', 20)];
+[$SUB1, $SUB2, $REF7, $REF8] = ['0x' . str_repeat('51', 32), '0x' . str_repeat('52', 32), '0x' . str_repeat('77', 32), '0x' . str_repeat('78', 32)];
+[$C1, $C2, $C3, $C4, $C5] = [63050000, 63050100, 63050200, 63050300, 63050400];
+$settled = static fn (int $amount, int $fee, int $fixed, int $gas, int $entrance, string $payer): string =>
+    '0x' . str_pad(substr($payer, 2), 64, '0', STR_PAD_LEFT) . substr($data($amount, $fee, $fixed, $gas, $entrance), 2);
+$V2_LOGS = [
+    $log($net['recurring'], [$T['subscription_charged'], $SUB1, $topic($P6), $topic($W5)], $data(0, 880000, 20000, 100000, 0), $C1, '0x' . str_repeat('2a', 32), 1),
+    $log($net['recurring_v2'], [$T['subscription_charged'], $SUB2, $topic($P6), $topic($W5)], $data(0, 935000, 15000, 50000, 0), $C2, '0x' . str_repeat('2b', 32), 2),
+    $log($net['payments_v2'], [$T['payment_settled'], $hash('4'), $REF7, $topic($W5)], $settled(10000000, 100000, 50000, 4000, 1, $P6), $C3, '0x' . str_repeat('2c', 32), 5),
+    $log($net['recurring'], [$T['subscription_charged'], $SUB1, $topic($P6), $topic($W5)], $data(1, 880000, 20000, 100000, 0), $C4, '0x' . str_repeat('2d', 32), 3),
+    $log($net['payments_v2'], [$T['payment_settled'], $hash('5'), $REF8, $topic($W5)], $settled(2000000, 30000, 0, 0, 0, $P7), $C4, '0x' . str_repeat('2d', 32), 7),
+    $transfer($W5, $P7, 2000000, $C5, '0x' . str_repeat('2e', 32)),
+    // another merchant's v2 settlements: not W5's
+    $log($net['payments_v2'], [$T['payment_settled'], $hash('6'), $REF7, $topic($addr('b'))], $settled(5000000, 50000, 50000, 0, 1, $P6), $C3, '0x' . str_repeat('2f', 32), 1),
+];
+array_push($LOGS, ...$V2_LOGS);
+// A node that serves a v2 log twice (wallet W6, a copy of W5's v2 charge and v2 payment): one row each.
+$W6 = '0x' . str_repeat('c6', 20);
+foreach ([1, 2, 1, 2] as $i) {
+    $l = $V2_LOGS[$i];
+    $l['topics'][3] = $topic($W6);
+    $LOGS[] = $l;
+}
 $RECEIPTS = ['0x' . str_repeat('cd', 32) => ['from' => $addr('5'), 'logs' => []]] + [$hash('9') => ['from' => $P4, 'logs' => [$transfer($P4, $WALLET, 19800000, $BS, $hash('9'), 1)]], $hash('1') => ['from' => $addr('5'), 'logs' => [$transfer($P1, $WALLET, 9900000, $B1, $hash('1'), 1), $transfer($P1, $addr('f'), 100000, $B1, $hash('1'), 2)]]];
 
 $matches = static fn (mixed $want, ?string $got): bool => $want === null
@@ -108,9 +136,9 @@ $seen = [];
 $requests = 0;
 /* limit: the widest eth_getLogs range served (wider is a JSON-RPC error); status(n): the HTTP status of the n-th request. */
 /* tsAt: the chain's block times (default 2 s a block); earliest: the first block a pruned node still serves logs for. */
-$makeStub = static function (int $limit = 5000, ?callable $status = null, ?callable $tsAt = null, int $earliest = 0) use (&$seen, &$requests, $LOGS, $RECEIPTS, $tsOf, $matches): callable {
+$makeStub = static function (int $limit = 5000, ?callable $status = null, ?callable $tsAt = null, int $earliest = 0, int $latest = LATEST) use (&$seen, &$requests, $LOGS, $RECEIPTS, $tsOf, $matches): callable {
     $tsOf = $tsAt ?? $tsOf;
-    return static function (string $url, array $batch, int $timeout) use (&$seen, &$requests, $limit, $status, $earliest, $LOGS, $RECEIPTS, $tsOf, $matches): array {
+    return static function (string $url, array $batch, int $timeout) use (&$seen, &$requests, $limit, $status, $earliest, $latest, $LOGS, $RECEIPTS, $tsOf, $matches): array {
     $code = $status === null ? 200 : $status($requests);
     $requests++;
     if ($code !== 200) {
@@ -122,7 +150,7 @@ $makeStub = static function (int $limit = 5000, ?callable $status = null, ?calla
         [$method, $params] = [$r['method'], $r['params']];
         $answer = ['error' => ['code' => -32601, 'message' => "no {$method}"]];
         if ($method === 'eth_getBlockByNumber') {
-            $n = $params[0] === 'latest' ? LATEST : hexdec($params[0]);
+            $n = $params[0] === 'latest' ? $latest : hexdec($params[0]);
             $answer = ['result' => ['number' => '0x' . dechex($n), 'timestamp' => '0x' . dechex($tsOf($n))]];
         } elseif ($method === 'eth_getLogs') {
             $f = $params[0];
@@ -354,6 +382,24 @@ $pruned = static function (int $earliest) use ($run, $october, $makeStub): array
 check('a pruned node shortens the look-back: the refund of an older payment is unmatched, not an error', $pruned(46350000) === [], json_encode($pruned(46350000)));
 check('kept far enough back, the look-back reaches the payment', is_array($pruned(46200000)) && count($pruned(46200000)) === 1);
 check('the window itself beyond what the node keeps is an error, never a short statement', is_string($pruned($B6)) && str_contains($pruned($B6), 'pruned'));
+
+ // --- contracts v2 beside v1 ----------------------------------------------------------------------
+$v2Run = static fn (string $wallet): array => $run(['wallet' => $wallet, 'from' => $tsOf($C1 - 10), 'to' => $tsOf($C5 + 10), 'transport' => $makeStub(5000, null, null, 0, 63100000)]);
+$v2 = $v2Run($W5);
+check('v1 + v2: Recurring v1, RecurringV2 and PaymentsV2 (both entrances) each once, with their own fees',
+    array_map(static fn (array $r): array => [$r['kind'], $r['tx_hash'], $r['payer'], $r['reference'], $r['gross'], $r['p2flux_fee'], $r['network_fee'], $r['net']], $v2) === [
+        ['subscription', $V2_LOGS[0]['transactionHash'], $P6, $SUB1, '1.000000', '0.020000', '0.100000', '0.880000'],
+        ['subscription', $V2_LOGS[1]['transactionHash'], $P6, $SUB2, '1.000000', '0.015000', '0.050000', '0.935000'],
+        ['payment', $V2_LOGS[2]['transactionHash'], $P6, $REF7, '10.000000', '0.100000', '0.050000', '9.850000'],
+        ['subscription', $V2_LOGS[3]['transactionHash'], $P6, $SUB1, '1.000000', '0.020000', '0.100000', '0.880000'],
+        ['payment', $V2_LOGS[4]['transactionHash'], $P7, $REF8, '2.000000', '0.030000', '0.000000', '1.970000'],
+        ['refund?', $V2_LOGS[5]['transactionHash'], $P7, $REF8, '-2.000000', '0.000000', '0.000000', '-2.000000'],
+    ], json_encode($v2));
+$sum = static fn (array $rows, string $k): int => array_sum(array_map(static fn (array $r): int => (int) str_replace('.', '', $r[$k]), $rows));
+check('v1 + v2: totals exact (gross 13.00, fee 0.185, network fee 0.30, net 12.515; the buyer\'s gas reimbursement in none)',
+    [$sum($v2, 'gross'), $sum($v2, 'p2flux_fee'), $sum($v2, 'network_fee'), $sum($v2, 'net')] === [13000000, 185000, 300000, 12515000]);
+$dup = $v2Run($W6);
+check('a log served twice is one row', array_column($dup, 'net') === ['0.935000', '9.850000'], json_encode($dup));
 
 echo $failures === 0 ? "\nstatement OK\n" : "\n{$failures} failure(s)\n";
 exit($failures === 0 ? 0 : 1);

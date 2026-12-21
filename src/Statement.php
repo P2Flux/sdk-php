@@ -13,7 +13,8 @@ namespace P2Flux;
  *
  * No API call, no key, no dependency: raw JSON-RPC to public endpoints (or your own), so the numbers do
  * not depend on P2Flux being up - or honest. One row per settlement to the wallet (one-time payments
- * through the splitter and the sponsored splitter, subscription charges) and per probable refund: a
+ * through the splitter, the sponsored splitter and PaymentsV2; subscription charges on Recurring v1 and
+ * RecurringV2) and per probable refund: a
  * USDC transfer from the wallet back to a payer, after their payment and no larger than what is left
  * of it (each payment is refunded at most up to its gross) (`kind` 'refund?' - a transfer cannot say why it was sent). The payment may be up to lookback_days (default
  * 90) before `from`: a September payment refunded in October is on the October statement as a refund,
@@ -43,6 +44,11 @@ final class Statement
             'sponsored_splitter_deploy_block' => 50966621,
             'recurring' => '0xb415A9910Ef627e3bEF10F5Cb9DC92a3271e0975',
             'recurring_deploy_block' => 50362127,
+            // contracts v2, core manifests/base-mainnet-v2.json
+            'payments_v2' => '0x5915dc4808d0b04588cec96c186c71777f5523b6',
+            'payments_v2_deploy_block' => 62901336,
+            'recurring_v2' => '0x5ca68e8df8409df35434b35e93fcbc81d9de7919',
+            'recurring_v2_deploy_block' => 62901346,
             'retired_splitters' => [],
             'retired_sponsored_splitters' => [],
         ],
@@ -56,6 +62,11 @@ final class Statement
             'sponsored_splitter_deploy_block' => 46433064,
             'recurring' => '0x394c3fe285168f333ebf29e8f3585039328f2a73',
             'recurring_deploy_block' => 45635698,
+            // contracts v2, core manifests/base-sepolia-v2.json
+            'payments_v2' => '0xec2ffaa31fb6ae9d2fcd48119c8c5c2c4e1df780',
+            'payments_v2_deploy_block' => 63018199,
+            'recurring_v2' => '0xfbc650689fea1dbc23113841d8fd0be4992faca3',
+            'recurring_v2_deploy_block' => 63018202,
             'retired_splitters' => [],
             'retired_sponsored_splitters' => [],
         ],
@@ -65,7 +76,9 @@ final class Statement
     public const TOPICS = [
         'paid' => '0xa35447e6a2d0a89ecfb9d70336046be4a4ab0c579634503abd6ae7b4891dfc3c',
         'sponsored_paid' => '0x416cb67c4e5d87dd0e97ed23f9840596617678f78a7476b9c32f6d5521124ff6',
-        'subscription_charged' => '0x5b2b67b5b5878335a49150eeee6843fb39976a9d48ab7015c6dc3d0136795ff3',
+        'subscription_charged' => '0x5b2b67b5b5878335a49150eeee6843fb39976a9d48ab7015c6dc3d0136795ff3', // Recurring v1 and RecurringV2
+        // PaymentSettled(bytes32 indexed id, bytes32 indexed ref, address indexed recipient, payer, amount, fee, fixedFee, gasReimbursement, uint8 entrance) - PaymentsV2
+        'payment_settled' => '0x39fadd808d57968a215c96e3766767a28e547bd3895eb4cbf663f36aa815eb29',
         'transfer' => '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
     ];
 
@@ -364,10 +377,20 @@ final class Statement
                 }
             }
 
-            // Subscription charges: net + fee + networkFee is the amount; the payer's gas reimbursement is on top.
-            foreach ($scan($net['recurring'], $net['recurring_deploy_block'], [self::TOPICS['subscription_charged'], null, null, $walletTopic]) as $l) {
-                [, $netUnits, $fee, $networkFee] = self::words($l['data']) + [0, 0, 0, 0];
-                $entries[] = $row($l, 'subscription', self::addressOf($l['topics'][2]), $l['topics'][1], $netUnits + $fee + $networkFee, $fee, $networkFee, $netUnits);
+            /* PaymentsV2, both entrances: the merchant gets amount - fee - fixedFee (fixedFee 0 on self-pay); the
+             * buyer's signed gas reimbursement is on top, not in the amount. The first data word is the payer. */
+            foreach ($scan($net['payments_v2'], $net['payments_v2_deploy_block'], [self::TOPICS['payment_settled'], null, null, $walletTopic]) as $l) {
+                [$amount, $fee, $fixed] = self::words('0x' . substr($l['data'], 66)) + [0, 0, 0];
+                $entries[] = $row($l, 'payment', self::addressOf(substr($l['data'], 0, 66)), $l['topics'][2], $amount, $fee, $fixed, $amount - $fee - $fixed);
+            }
+
+            /* Subscription charges, Recurring v1 and RecurringV2 (the same event; on v2 networkFee is the registry's
+             * fixed fee): net + fee + networkFee is the amount; the payer's gas reimbursement is on top. */
+            foreach ([[$net['recurring'], $net['recurring_deploy_block']], [$net['recurring_v2'], $net['recurring_v2_deploy_block']]] as [$address, $deployBlock]) {
+                foreach ($scan($address, $deployBlock, [self::TOPICS['subscription_charged'], null, null, $walletTopic]) as $l) {
+                    [, $netUnits, $fee, $networkFee] = self::words($l['data']) + [0, 0, 0, 0];
+                    $entries[] = $row($l, 'subscription', self::addressOf($l['topics'][2]), $l['topics'][1], $netUnits + $fee + $networkFee, $fee, $networkFee, $netUnits);
+                }
             }
         };
         $settlements($fromBlock, $toBlock);
@@ -531,6 +554,12 @@ final class Statement
             }
             $spans = $refused;
         }
+        // One row per log, even if a node repeats one: (tx, logIndex) is the log's identity.
+        $once = [];
+        foreach ($out as $l) {
+            $once[strtolower($l['transactionHash']) . ':' . hexdec($l['logIndex'])] ??= $l;
+        }
+        $out = array_values($once);
         usort($out, static fn (array $x, array $y): int => [hexdec($x['blockNumber']), hexdec($x['logIndex'])] <=> [hexdec($y['blockNumber']), hexdec($y['logIndex'])]);
 
         return $out;

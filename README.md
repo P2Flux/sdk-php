@@ -204,7 +204,8 @@ P2FluxClient::checkMerchantRef($payment['reference'], $payment['reference_salt']
 ### Accounting statement
 
 Every payment, subscription charge and probable refund of a wallet, read from the chain over public
-JSON-RPC (no API, no key), as rows or CSV for Xero or QuickBooks - the same rows as the JS SDK:
+JSON-RPC (no API, no key), as rows or CSV for Xero or QuickBooks - the same rows as the JS SDK. Contracts v1 and
+v2 are both read (splitter, sponsored splitter, PaymentsV2, Recurring v1, RecurringV2), each settlement once:
 
 ```php
 $rows = P2Flux\Statement::statement(['wallet' => $wallet, 'from' => strtotime('2026-10-01'), 'to' => strtotime('2026-11-01'), 'intents' => $intents]);
