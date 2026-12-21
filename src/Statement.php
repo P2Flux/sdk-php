@@ -296,6 +296,7 @@ final class Statement
         $latest = $this->block('latest');
         // Nothing settles below the oldest contract's deploy block: no search or scan goes there.
         $floor = min($net['splitter_deploy_block'], $net['sponsored_splitter_deploy_block'], $net['recurring_deploy_block'],
+            ...array_values(array_filter([$net['payments_v2_deploy_block'] ?? null, $net['recurring_v2_deploy_block'] ?? null], 'is_int')),
             ...array_column(array_merge($net['retired_splitters'], $net['retired_sponsored_splitters']), 'deploy_block'));
         $back = min(10000, $latest['n'] - $floor);
         $recent = $back > 0 ? $this->block($latest['n'] - $back) : $latest;
